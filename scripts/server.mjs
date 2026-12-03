@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../dist')
 const port = Number(process.env.PORT || 8793)
 const origin = `http://127.0.0.1:${port}`
-const repo = 'your-github-name/sigfree-assets' // your own public GitHub repo for pictures
+const repo = 'your-github-name/sigfree-pictures' // your own public GitHub repo for pictures
 const maxBytes = 5 * 1024 * 1024
 const webmailFile = resolve(dirname(fileURLToPath(import.meta.url)), '../.local/webmail-signature.json')
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' }
