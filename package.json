@@ -1,5 +1,6 @@
 {
   "name": "sigfree",
+  "description": "Free local email signature maker with profiles, freeform editing, mail app copy steps, and a Chrome add-on for iCloud.com.",
   "private": true,
   "version": "0.0.0",
   "license": "MIT",
