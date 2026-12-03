@@ -33,7 +33,7 @@ The built-in sample profile uses placeholder images stored only in the browser, 
 To upload photos (JPG, PNG, WebP, GIF, or HEIC up to 5 MB) and host drawn social icons:
 
 1. Create your own **public** GitHub repository with a `main` branch.
-2. Set `repo` at the top of `scripts/server.mjs` (replacing `your-github-name/sigfree-assets`).
+2. Set `repo` at the top of `scripts/server.mjs` (replacing `your-github-name/sigfree-pictures`).
 3. Run on macOS (uses `/usr/bin/sips` to verify images and convert HEIC) with the GitHub CLI (`gh`) signed in.
 
 Your profiles stay in your browser. Uploaded pictures and drawn social icons are committed to your public GitHub repository with SHA-256 content-based filenames so email apps can load them without breaking sent signatures. Never upload private images.
