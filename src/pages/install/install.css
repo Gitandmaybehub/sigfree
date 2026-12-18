@@ -1,0 +1,111 @@
+/* Install page (src/pages/InstallPage.tsx and the parts in src/pages/install/). Every class here starts with install-.
+   1100px and wider: the ways to install on the left, the signature on the right, stuck under the top bar.
+   Narrower: one column, signature first. */
+.install { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+/* minmax(0, 1fr): a wide signature shrinks to fit instead of pushing the page wider than a phone. */
+.install-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.install-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
+.install-view { min-width: 0; }
+.install-main { min-width: 0; padding: 2px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+/* A line only between sections. A link like #install/pictures stops below the top bar. */
+.install-main .section { border-top: 0; scroll-margin-top: 72px; }
+.install-main .section ~ .section { border-top: 1px solid var(--line); }
+.install-main .section-body { padding: 2px 4px 18px; }
+/* Buttons inside a notice keep their own colors (the shared notice tints every icon in it). */
+.install .notice .btn .icon { margin-top: 0; color: currentColor; }
+
+@media (min-width: 1100px) {
+  .install-grid { grid-template-columns: minmax(0, 1fr) clamp(340px, 36%, 520px); grid-template-areas: "main side"; column-gap: 24px; }
+  .install-side { grid-area: side; position: sticky; top: 76px; z-index: 5; }
+  .install-main { grid-area: main; }
+  .install-view .paper { max-height: calc(100dvh - 190px); }
+}
+
+/* ---------- Signature picker and preview ---------- */
+.install-pick { max-width: 360px; }
+.install-paper .paper-inner { padding: 20px; zoom: var(--install-zoom, 1); }
+
+/* Choices in even rows: all in one row, or rows of the same length (see useEvenColumns in util.ts). */
+.install-even .segmented { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+.install-even:not([data-rows="1"]) .segmented { border-radius: 20px; }
+.install-even .seg { min-width: 0; }
+.install-even .seg span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Steps, tips and help links ---------- */
+.install-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.install-steps li { padding-left: 2px; overflow-wrap: anywhere; }
+.install-steps li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.install-list { padding-left: 0; list-style: none; gap: 10px; }
+.install-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 32px; }
+.install-step-text { flex: 1 1 220px; min-width: 0; }
+.install-path { display: block; margin-top: 2px; color: var(--muted); font-size: .86em; overflow-wrap: break-word; }
+.install-tip { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: .93em; }
+.install-tip .icon { flex: none; margin-top: 3px; color: var(--accent); }
+.install-help { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; font-weight: 500; text-decoration: none; }
+.install-help:hover { text-decoration: underline; }
+.install-list .install-help { min-height: 0; margin-right: 6px; }
+.install-wait { display: flex; align-items: center; min-height: 58px; color: var(--muted); }
+.install-wait .icon { animation: spin 900ms linear infinite; }
+/* Motion off in Settings, or less motion asked for on the Mac: the loading circle stands still. */
+:root[data-motion="off"] .install-wait .icon { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="on"]) .install-wait .icon { animation: none; } }
+
+/* ---------- Chrome add-on ---------- */
+.install-addon { display: grid; gap: 14px; min-width: 0; }
+.install-addon .row-label { color: var(--text); font-size: 1em; font-family: inherit; font-weight: 400; letter-spacing: inherit; text-transform: none; }
+.install-switches { display: grid; }
+.install-switches .install-tip { margin: -2px 0 10px; }
+.install-rules { display: grid; gap: 8px; min-width: 0; }
+.install-rule { display: grid; gap: 6px; }
+.install-rule-line { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.install-rule .row-error { margin-top: 0; }
+.install-rule.has-error .field { box-shadow: inset 0 0 0 1.5px var(--bad); }
+/* Wide: the label on the left and its menu on the right, like the switches. */
+@container (min-width: 560px) {
+  .install-addon > .row:not(.row-inline) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); align-items: center; column-gap: 20px; min-height: 52px; }
+  .install-addon > .row:not(.row-inline) > .row-head { margin: 0; }
+}
+/* Narrow: the address and its remove button on one line, the signature under them, and more room between addresses. */
+@container (max-width: 480px) {
+  .install-rules { gap: 16px; }
+  .install-rule-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .install-rule-line > .select { grid-column: 1; grid-row: 2; }
+}
+
+/* ---------- Copy and paste ---------- */
+.install-copy { display: grid; gap: 14px; min-width: 0; }
+.install-copy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.install-over { color: var(--bad); font-size: .93em; }
+
+/* ---------- Files ---------- */
+.install-files { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- Pictures ---------- */
+.install-pics { display: grid; gap: 12px; min-width: 0; }
+.install-pictures { margin: 0; padding: 0; list-style: none; display: grid; }
+.install-picture { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
+.install-picture + .install-picture { border-top: 1px solid var(--line); }
+.install-thumb { display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.install-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.install-thumb.is-off { background: transparent; color: var(--muted); }
+.install-picture-info { display: grid; gap: 2px; min-width: 0; }
+.install-picture-name { font-weight: 500; overflow-wrap: anywhere; }
+.install-picture-info .status { overflow-wrap: anywhere; }
+.install-picture-end { display: flex; align-items: center; gap: 8px; }
+.install-size { color: var(--muted); font-size: .93em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.install-size.is-big { color: var(--warn); }
+.install-none { color: var(--muted); }
+
+/* Phones: 16px text in fields so iPhone does not zoom in, and bigger buttons for fingers. */
+@media (max-width: 640px) {
+  .install .field, .install .select select { min-height: 44px; font-size: 16px; }
+  .install .btn { min-height: 44px; }
+  .install .btn-icon { width: 44px; }
+  .install-even .seg { min-height: 40px; }
+  .install-files .btn, .install-copy-bar .btn { flex: 1 1 100%; }
+}
+@media (pointer: coarse) {
+  .install .btn-small { min-height: 40px; }
+  .install .btn-small.btn-icon { width: 40px; }
+  .install .reset { width: 32px; height: 32px; }
+}

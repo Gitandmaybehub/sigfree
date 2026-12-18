@@ -1,7 +1,7 @@
 import type { SignatureData, StyleOpts } from '../types'
-import { renderSignature } from './render'
+import { SEPARATORS } from '../types'
 import { SOCIALS, parseSocialValue } from './icons'
-import { normalizeData, normalizeUrl } from './validation'
+import { normalizeData, normalizeUrl, parseFieldOrder } from './validation'
 
 export function wrapDocument(inner: string): string {
   return `<!DOCTYPE html>
@@ -23,11 +23,11 @@ ${inner}
  * Copy rendered markup as rich content so pasting into Gmail/Outlook
  * inserts the formatted signature instead of raw code.
  */
-export async function copyRich(html: string): Promise<{ ok: boolean; rich: boolean }> {
+export async function copyRich(html: string, plain?: string): Promise<{ ok: boolean; rich: boolean }> {
   const parsed = new DOMParser().parseFromString(html, 'text/html')
   parsed.querySelectorAll('style,script').forEach((element) => element.remove())
   parsed.querySelectorAll('br,td,div,p,tr').forEach((element) => element.append('\n'))
-  const text = (parsed.body.textContent ?? '').replace(/\s+/g, ' ').trim()
+  const text = plain ?? (parsed.body.textContent ?? '').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
   try {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       const item = new ClipboardItem({
@@ -68,25 +68,27 @@ export async function copyRich(html: string): Promise<{ ok: boolean; rich: boole
   return { ok, rich: false }
 }
 
-/** iCloud.com uses a text signature. Keep contact details and links readable. */
-export function exportPlainText(raw: SignatureData): string {
+/** Plain text version for mail apps that keep text only. Contact details and links stay readable. */
+export function exportPlainText(raw: SignatureData, style?: StyleOpts): string {
   const data = normalizeData(raw)
+  const sign = style ? SEPARATORS[style.separator].mark : '·'
   const socials = SOCIALS.flatMap((network) => {
     const parsed = parseSocialValue(network, data.socials[network.key] ?? '')
     const url = parsed && normalizeUrl(parsed.profileUrl, true)
     return url ? [`${network.label}: ${url}`] : []
   })
   const cta = normalizeUrl(data.cta.url)
+  // Only the contact lines you left on in Show and order, in your order, the same as the signature itself.
+  const contacts = parseFieldOrder(style?.fieldOrder ?? 'phone,mobile,email,website,address')
+    .map((key) => key === 'mobile' && data.mobile.trim() ? `Mobile: ${data.mobile}` : data[key])
   return [
-    data.name,
-    [data.title, data.company].map((value) => value.trim()).filter(Boolean).join(' · '),
-    data.phone,
-    data.mobile ? `Mobile: ${data.mobile}` : '',
-    data.email,
-    data.website,
-    data.address,
+    data.signoff,
+    data.name + (data.pronouns.trim() ? ` (${data.pronouns.trim()})` : ''),
+    [data.title, data.company].map((value) => value.trim()).filter(Boolean).join(sign ? ` ${sign} ` : ' '),
+    data.tagline,
+    ...contacts,
     ...socials,
-    data.cta.text && cta ? `${data.cta.text}: ${cta}` : '',
+    data.cta.text.trim() && cta ? `${data.cta.text}: ${cta}` : '',
     data.disclaimer,
   ].map((value) => value.trim()).filter(Boolean).join('\n')
 }
@@ -112,6 +114,7 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** Saves text as a file in the browser's Downloads folder. */
 export function downloadFile(filename: string, content: string, mime = 'text/html;charset=utf-8'): void {
   const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)
@@ -122,12 +125,4 @@ export function downloadFile(filename: string, content: string, mime = 'text/htm
   anchor.click()
   document.body.removeChild(anchor)
   URL.revokeObjectURL(url)
-}
-
-export function exportHtml(data: SignatureData, style: StyleOpts): string {
-  return wrapDocument(renderSignature(data, style))
-}
-
-export function exportJson(data: SignatureData, style: StyleOpts, freeform?: { html: string; enabled: boolean }): string {
-  return JSON.stringify({ version: 1, data, style, freeform }, null, 2)
 }

@@ -1,8 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, DragEvent } from 'react'
+import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { FONT_STACKS } from '../types'
 import { sanitizeSignatureHtml } from '../lib/freeform'
+import { Button, Icon } from './ui'
 import './freeform.css'
+
+const SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32]
+const FONTS = Object.values(FONT_STACKS)
+const STYLES = [
+  { name: 'bold', label: 'Bold', mark: <b>B</b> },
+  { name: 'italic', label: 'Italic', mark: <i style={{ fontFamily: 'Georgia, serif' }}>I</i> },
+  { name: 'underline', label: 'Underline', mark: <u>U</u> },
+] as const
+const ALIGN = [
+  { name: 'justifyLeft', label: 'Align left', icon: <Icon name="alignLeft" /> },
+  { name: 'justifyCenter', label: 'Align center', icon: <Icon name="alignCenter" /> },
+  { name: 'justifyRight', label: 'Align right', icon: <svg className="icon" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M21 12H9m12 6H7M21 6H3" /></svg> },
+] as const
+
+/** A format button that keeps the text selection in the signature. */
+function Tool({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return <button type="button" className="btn btn-quiet btn-icon btn-small freeform-tool" aria-label={label} title={label} onMouseDown={e => e.preventDefault()} onClick={onClick}>{children}</button>
+}
 
 export default function FreeformEditor({ html, onChange }: { html: string; onChange: (html: string) => void }) {
   const editor = useRef<HTMLDivElement>(null)
@@ -13,6 +32,7 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
   const [selected, setSelected] = useState(false)
   const [width, setWidth] = useState(80)
   const [size, setSize] = useState(13)
+  const [color, setColor] = useState('#111111')
   const typingSize = useRef(13)
   const [notice, setNotice] = useState('')
 
@@ -70,7 +90,7 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
   function insert(event: ClipboardEvent<HTMLDivElement> | DragEvent<HTMLDivElement>) {
     event.preventDefault()
     const transfer = 'clipboardData' in event ? event.clipboardData : event.dataTransfer
-    if (transfer.files.length) { setNotice('Switch to Form layout to upload a picture, then rebuild the freeform layout.'); return }
+    if (transfer.files.length) { setNotice('Pictures cannot be pasted here. Add them in the fields, then Rebuild from fields.'); return }
     restore()
     const rich = transfer.getData('text/html')
     if (rich) document.execCommand('insertHTML', false, sanitizeSignatureHtml(rich))
@@ -102,18 +122,38 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
     setWidth(next)
     publish()
   }
+  function removePicture() {
+    picture.current?.remove()
+    picture.current = null
+    setSelected(false)
+    publish()
+  }
 
   return <div className="freeform">
     <div className="freeform-toolbar" role="toolbar" aria-label="Signature formatting">
-      {[['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline']].map(([name, label]) => <button type="button" key={name} aria-label={label} onMouseDown={e => e.preventDefault()} onClick={() => command(name)} style={{ fontWeight: name === 'bold' ? 'bold' : undefined, fontStyle: name === 'italic' ? 'italic' : undefined, textDecoration: name === 'underline' ? 'underline' : undefined }}>{label}</button>)}
-      <label>Font<select aria-label="Selection font" defaultValue="" onChange={e => command('fontName', e.target.value)}><option value="" disabled>Choose font</option>{Object.entries(FONT_STACKS).map(([key, font]) => <option key={key} value={font.stack}>{font.label}</option>)}</select></label>
-      <label>Size<select aria-label="Selection text size" value={size} onChange={e => textSize(Number(e.target.value))}>{[10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32].map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
-      <label>Color<input aria-label="Selection text color" type="color" defaultValue="#111111" onChange={e => command('foreColor', e.target.value)} /></label>
-      {['Left', 'Center', 'Right'].map(label => <button type="button" key={label} aria-label={`Align ${label.toLowerCase()}`} onMouseDown={e => e.preventDefault()} onClick={() => command(`justify${label}`)}>{label}</button>)}
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => command('undo')}>Undo text</button>
-      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => command('redo')}>Redo text</button>
+      <div className="freeform-group">
+        {STYLES.map(style => <Tool key={style.name} label={style.label} onClick={() => command(style.name)}>{style.mark}</Tool>)}
+      </div>
+      <span className="select freeform-font">
+        <select aria-label="Selection font" title="Font" defaultValue="" onChange={e => command('fontName', e.target.value)}>
+          <option value="" disabled>Font</option>
+          {FONTS.map(font => <option key={font.stack} value={font.stack}>{font.label}</option>)}
+        </select>
+        <Icon name="chevronDown" size={14} />
+      </span>
+      <span className="select freeform-size">
+        <select aria-label="Selection text size" title="Text size" value={size} onChange={e => textSize(Number(e.target.value))}>
+          {SIZES.map(value => <option key={value} value={value}>{value}px</option>)}
+        </select>
+        <Icon name="chevronDown" size={14} />
+      </span>
+      <label className="swatch freeform-color" title="Text color" style={{ background: color }}>
+        <input aria-label="Selection text color" type="color" value={color} onChange={e => { setColor(e.target.value); command('foreColor', e.target.value) }} />
+      </label>
+      <div className="freeform-group">
+        {ALIGN.map(align => <Tool key={align.name} label={align.label} onClick={() => command(align.name)}>{align.icon}</Tool>)}
+      </div>
     </div>
-    <p className="freeform-note">Edit the text here. Select text to format it. Click a picture to resize it, or drag it to another place.</p>
     <div ref={editor} className="freeform-document" contentEditable suppressContentEditableWarning role="textbox" aria-label="Freeform signature editor" aria-multiline="true" spellCheck onInput={publish} onKeyUp={remember} onMouseUp={remember} onBlur={remember} onPaste={insert} onDrop={drop} onDragOver={e => e.preventDefault()} onDragEnd={() => { dragged.current = null }} onDragStart={e => {
       if (e.target instanceof HTMLImageElement) { dragged.current = e.target; e.dataTransfer.setData('text/html', sanitizeSignatureHtml(e.target.outerHTML)); e.dataTransfer.effectAllowed = 'move' }
     }} onClick={e => {
@@ -123,10 +163,11 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
       setSelected(!!image)
       if (image) setWidth(Math.round(image.getBoundingClientRect().width))
     }} />
-    {selected && <div className="freeform-picture" aria-label="Selected picture">
-      <label>Picture width<input aria-label="Picture width" type="range" min="24" max="400" value={width} onChange={e => resize(Number(e.target.value))} /></label><output>{width}px</output>
-      <button type="button" onClick={() => { picture.current?.remove(); picture.current = null; setSelected(false); publish() }}>Remove picture</button>
-    </div>}
-    {notice && <p className="freeform-note" role="status">{notice}</p>}
+    {selected ? <div className="freeform-picture" role="group" aria-label="Selected picture">
+      <label className="freeform-width">Picture width<input aria-label="Picture width" type="range" min="24" max="400" value={width} onChange={e => resize(Number(e.target.value))} /></label>
+      <output>{width}px</output>
+      <Button kind="quiet" small icon="trash2" onClick={removePicture}>Remove picture</Button>
+    </div> : null}
+    {notice ? <p className="freeform-notice" role="status">{notice}</p> : null}
   </div>
 }

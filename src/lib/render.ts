@@ -1,405 +1,361 @@
-import type { CtaData, SignatureData, StyleOpts } from '../types'
-import { FONT_STACKS, ICON_RADII } from '../types'
+import type { FieldKey, ImageShape, PicturePosition, RenderOptions, SignatureData, SignaturePart, StyleOpts, TemplateId } from '../types'
+import { FIELD_LABELS, FONT_STACKS, ICON_RADII, IMAGE_RADII, LAYOUT_CORNERS, SEPARATORS } from '../types'
 import { SOCIALS, iconKey, parseSocialValue } from './icons'
 import type { IconUrls } from './icons'
-import { normalizeImageUrl, normalizeUrl, normalizeData, normalizeStyle } from './validation'
+import { normalizeData, normalizeImageUrl, normalizeStyle, normalizeUrl, parseFieldOrder } from './validation'
 
 /**
- * Renders a signature as email-client-safe HTML:
- * nested tables, inline styles only, web-safe fonts,
- * explicit image sizes. No classes (except the optional
- * hover hook), no scripts, no tracking pixels.
+ * Builds the signature as HTML that survives every mail app. The rules, each one learned
+ * from a mail app that breaks without it (docs/research/mail-clients-2026-11.md):
+ * - tables only, styles written on each cell, no style block and no classes
+ * - every text cell carries its own font, size, line height in pixels and color
+ * - every picture carries a whole-number width and height
+ * - buttons and icon rows are table cells, because old Outlook ignores padding and margins on links
+ * - no background unless you pick one, so dark mode does not show a white box
+ * - no spaces between tags, because Gmail counts every character toward its 10,000 limit
  */
 
 export function esc(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-function displayUrl(raw: string): string {
-  return raw.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
-}
+const TABLE = 'cellpadding="0" cellspacing="0" border="0" role="presentation"'
+type Align = 'left' | 'center' | 'right'
 
-interface TextStyles {
+interface Ctx {
+  d: SignatureData
+  s: StyleOpts
+  icons: IconUrls
+  o: RenderOptions
   family: string
-  size: number
-  color: string
-  muted: string
-  accent: string
+  /** Pixels the layout may fill, inside the padding and border. */
+  width: number
 }
 
-function textStyle(style: StyleOpts): TextStyles {
-  return {
-    family: FONT_STACKS[style.font].stack,
-    size: style.baseSize,
-    color: style.textColor,
-    muted: style.mutedColor,
-    accent: style.accent,
-  }
+/** The colors one block of text uses. Layouts on a colored surface swap in a readable set. */
+interface Tone { name: string; text: string; muted: string; link: string; line: string }
+
+const tone = (c: Ctx): Tone => ({ name: c.s.nameColor, text: c.s.textColor, muted: c.s.mutedColor, link: c.s.linkColor, line: c.s.dividerColor })
+
+/** Near white on dark colors, near black on light ones. */
+function onColor(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#111111' : '#fefefe'
 }
 
-const CELL = 'cellpadding="0" cellspacing="0" border="0" role="presentation"'
-
-function spacer(height: number): string {
-  return `<tr><td style="font-size:0;line-height:0;height:${height}px;">&#8203;</td></tr>`
+/** The color a box shows on a white page when part of the page shows through it. */
+function mixWhite(hex: string, seeThrough: number): string {
+  const keep = 1 - seeThrough / 100
+  return '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * keep + 255 * (1 - keep)).toString(16).padStart(2, '0')).join('')
 }
 
-function titleLine(d: SignatureData, t: TextStyles, color?: string, block = false): string {
-  const parts = [d.title.trim(), d.company.trim()].filter(Boolean)
-  if (parts.length === 0) return ''
-  const inner = `<div style="font-family:${t.family};font-size:${t.size + 1}px;line-height:1.5;color:${color || t.muted};">${esc(parts.join(' · '))}</div>`
-  return block ? inner : `<tr><td>${inner}</td></tr>`
+/**
+ * The box color. A see-through color is written twice: a solid mix with white first, for old Outlook on
+ * Windows (no see-through colors), then rgba() with commas, which Gmail, Apple Mail and Outlook.com read.
+ */
+function boxFill(hex: string, seeThrough: number): { solid: string; css: string } | null {
+  if (!hex || seeThrough >= 100) return null
+  if (seeThrough <= 0) return { solid: hex, css: `background-color:${hex};` }
+  const solid = mixWhite(hex, seeThrough)
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+  return { solid, css: `background-color:${solid};background-color:rgba(${r},${g},${b},${(100 - seeThrough) / 100});` }
 }
 
-function contactRows(d: SignatureData, t: TextStyles, centered = false): string {
-  const align = centered ? 'text-align:center;' : ''
-  const row = (inner: string): string =>
-    `<tr><td style="${align}font-family:${t.family};font-size:${t.size}px;line-height:1.6;color:${t.color};">${inner}</td></tr>`
-
-  let html = ''
-  if (d.phone.trim()) {
-    html += row(`<a href="${esc(normalizeUrl(`tel:${d.phone.replace(/[^\d+]/g, '')}`))}" style="color:${t.color};text-decoration:none;">${esc(d.phone)}</a>`)
-  }
-  if (d.mobile.trim()) {
-    const tel = `tel:${d.mobile.replace(/[^\d+]/g, '')}`
-    html += row(`<span style="color:${t.muted};">Mobile:</span>&nbsp; <a href="${esc(tel)}" style="color:${t.color};text-decoration:none;">${esc(d.mobile)}</a>`)
-  }
-  if (d.email.trim()) {
-    html += row(`<a href="${esc(normalizeUrl(d.email))}" style="color:${t.color};text-decoration:none;">${esc(d.email)}</a>`)
-  }
-  if (d.website.trim()) {
-    html += row(`<a href="${esc(normalizeUrl(d.website))}" class="sig-link" style="color:${t.accent};text-decoration:none;font-weight:bold;">${esc(displayUrl(d.website))}</a>`)
-  }
-  if (d.address.trim()) {
-    html += row(`<span style="color:${t.muted};">${esc(d.address)}</span>`)
-  }
-  return html
+function toneOn(background: string): Tone {
+  const text = onColor(background)
+  const dark = text === '#fefefe'
+  return { name: text, text, muted: dark ? '#c9ced6' : '#4b5563', link: text, line: dark ? '#3a4150' : '#d1d5db' }
 }
 
-function socialsHtml(d: SignatureData, s: StyleOpts, icons: IconUrls, inline = false): string {
-  const anchors = SOCIALS.map((network) => {
+const lineHeight = (c: Ctx, size: number) => Math.round(size * c.s.lineSpacing / 100)
+const font = (c: Ctx, size: number, color: string, extra = '') =>
+  `margin:0;font-family:${c.family};font-size:${size}px;line-height:${lineHeight(c, size)}px;color:${color};${extra}`
+const mark = (c: Ctx, name: SignaturePart) => c.o.marks ? ` data-part="${name}"` : ''
+const alignAttr = (align: Align) => align === 'left' ? '' : ` align="${align}"`
+const cell = (c: Ctx, name: SignaturePart | '', align: Align, style: string) =>
+  `${name ? mark(c, name) : ''}${alignAttr(align)} style="${style}${align === 'left' ? '' : `text-align:${align};`}"`
+const row = (attrs: string, inner: string) => `<tr><td${attrs}>${inner}</td></tr>`
+const gap = (height: number) => height > 0 ? `<tr><td height="${height}" style="font-size:${height}px;line-height:${height}px;">&nbsp;</td></tr>` : ''
+/** A nested table with space above it, or nothing when the table is empty. */
+const block = (inner: string, top: number, align: Align = 'left') => inner ? row(`${alignAttr(align)} style="padding-top:${top}px;"`, inner) : ''
+const displayUrl = (raw: string) => raw.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+const separator = (s: StyleOpts) => { const { mark: sign } = SEPARATORS[s.separator]; return sign ? ` ${sign} ` : ' ' }
+const role = (c: Ctx) => [c.d.title.trim(), c.d.company.trim()].filter(Boolean).join(separator(c.s))
+
+function rule(width: number, height: number, color: string, align: Align): string {
+  return `<table ${TABLE} width="${width}"${alignAttr(align)} style="width:${width}px;"><tr><td height="${height}" bgcolor="${color}" style="height:${height}px;background-color:${color};font-size:${height}px;line-height:${height}px;">&nbsp;</td></tr></table>`
+}
+
+function image(c: Ctx, url: string, width: number, alt: string, shape: ImageShape | number, name: SignaturePart): string {
+  const size = c.o.sizes?.[url]
+  const height = size && size.w > 0 ? Math.max(1, Math.round(width * size.h / size.w)) : 0
+  const radius = typeof shape === 'number' ? shape : shape === 'circle' ? Math.round(Math.min(width, height || width) / 2) : IMAGE_RADII[shape](width)
+  return `<img src="${esc(url)}" width="${width}"${height ? ` height="${height}"` : ''} alt="${esc(alt)}"${mark(c, name)} style="display:block;width:${width}px;height:${height ? `${height}px` : 'auto'};border:0;${radius ? `border-radius:${radius}px;` : ''}" />`
+}
+
+/** A picture inside its own small table, so it can sit left, centered or right in any mail app. */
+const framed = (inner: string, align: Align) => `<table ${TABLE}${alignAttr(align)}><tr><td style="padding:0;vertical-align:top;">${inner}</td></tr></table>`
+
+function handwritten(c: Ctx): string {
+  return c.d.handwrittenUrl ? image(c, c.d.handwrittenUrl, 180, c.d.name, 0, 'name') : ''
+}
+
+/** Hand-written picture, name, title line and tagline. */
+function headRows(c: Ctx, t: Tone, align: Align): string {
+  const { d, s } = c
+  const pronouns = d.pronouns.trim()
+  const written = handwritten(c)
+  const title = role(c)
+  return (written ? row(`${alignAttr(align)} style="padding-bottom:4px;"`, align === 'left' ? written : framed(written, align)) : '')
+    + row(cell(c, 'name', align, font(c, s.nameSize, t.name, s.nameBold ? 'font-weight:bold;' : '')),
+      esc(d.name) + (pronouns ? ` <span style="font-weight:normal;font-size:${s.baseSize}px;color:${t.muted};">(${esc(pronouns)})</span>` : ''))
+    + (title ? row(cell(c, 'title', align, font(c, s.titleSize, t.muted)), esc(title)) : '')
+    + (d.tagline.trim() ? row(cell(c, 'title', align, font(c, s.baseSize, t.muted)), esc(d.tagline.trim())) : '')
+}
+
+function contactRows(c: Ctx, t: Tone, align: Align): string {
+  const { d, s } = c
+  const tel = (value: string) => normalizeUrl(`tel:${value.replace(/[^\d+]/g, '')}`)
+  const link = (href: string, text: string, color: string, bold = false) =>
+    href ? `<a href="${esc(href)}" style="color:${color};text-decoration:none;${bold ? 'font-weight:bold;' : ''}">${esc(text)}</a>` : esc(text)
+  const value: Record<FieldKey, () => string> = {
+    phone: () => link(tel(d.phone), d.phone.trim(), t.text),
+    mobile: () => link(tel(d.mobile), d.mobile.trim(), t.text),
+    email: () => link(normalizeUrl(d.email), d.email.trim(), t.text),
+    website: () => link(normalizeUrl(d.website), displayUrl(d.website), t.link, true),
+    address: () => `<span style="color:${t.muted};">${esc(d.address.trim())}</span>`,
+  }
+  return parseFieldOrder(s.fieldOrder).filter(key => d[key].trim()).map(key => {
+    const label = s.labelStyle === 'none' ? '' : `<span style="color:${t.muted};">${FIELD_LABELS[key][s.labelStyle === 'letter' ? 'letter' : 'label']}</span>&nbsp; `
+    return row(cell(c, 'contact', align, font(c, s.baseSize, t.text)), label + value[key]())
+  }).join('')
+}
+
+/** One icon per cell with an empty cell between icons: margins on links are not reliable in Outlook. */
+function socialsTable(c: Ctx, align: Align): string {
+  const { d, s, icons } = c
+  const cells = SOCIALS.flatMap(network => {
     const parsed = parseSocialValue(network, d.socials[network.key] ?? '')
-    if (!parsed) return ''
+    if (!parsed) return []
     const hosted = parsed.custom ? '' : icons[iconKey(network.key, s.iconColor, s.iconShape)]
-    // Drawn icons already carry their shape, so only fallback favicons get CSS rounding.
+    // Drawn icons already carry their shape, so only fallback website icons get rounded here.
     const radius = hosted ? 0 : ICON_RADII[s.iconShape](s.iconSize)
-    const img = `<img src="${esc(normalizeImageUrl(hosted || parsed.iconUrl))}" width="${s.iconSize}" height="${s.iconSize}" alt="${esc(network.label)}" style="display:block;width:${s.iconSize}px;height:${s.iconSize}px;border-radius:${radius}px;border:0;" />`
-    return `<a href="${esc(normalizeUrl(parsed.profileUrl))}" target="_blank" rel="noopener noreferrer" class="sig-icon" style="text-decoration:none;display:inline-block;margin-right:${Math.round(s.iconSize / 3)}px;">${img}</a>`
-  }).filter(Boolean)
-
-  if (anchors.length === 0) return ''
-  if (inline) return anchors.join('')
-  return `<tr><td style="padding-top:10px;">${anchors.join('')}</td></tr>`
+    const img = `<img src="${esc(normalizeImageUrl(hosted || parsed.iconUrl))}" width="${s.iconSize}" height="${s.iconSize}" alt="${esc(network.label)}" style="display:block;width:${s.iconSize}px;height:${s.iconSize}px;border:0;${radius ? `border-radius:${radius}px;` : ''}" />`
+    return [`<td width="${s.iconSize}" style="width:${s.iconSize}px;"><a href="${esc(parsed.profileUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">${img}</a></td>`]
+  })
+  if (!cells.length) return ''
+  const spacer = s.iconGap ? `<td width="${s.iconGap}" style="width:${s.iconGap}px;font-size:0;line-height:0;">&nbsp;</td>` : ''
+  return `<table ${TABLE}${mark(c, 'icons')}${alignAttr(align)}><tr>${cells.join(spacer)}</tr></table>`
 }
 
-function socialTextLinks(d: SignatureData, t: TextStyles): string {
-  const links = SOCIALS.map((network) => {
-    const parsed = parseSocialValue(network, d.socials[network.key] ?? '')
-    if (!parsed) return ''
-    return `<a href="${esc(normalizeUrl(parsed.profileUrl))}" target="_blank" rel="noopener noreferrer" style="color:${t.accent};text-decoration:none;font-size:10px;letter-spacing:2px;text-transform:uppercase;">${esc(network.label)}</a>`
-  }).filter(Boolean)
-  if (links.length === 0) return ''
-  return links.join(`<span style="color:${t.muted};">&nbsp;&nbsp;·&nbsp;&nbsp;</span>`)
-}
-
-function ctaHtml(cta: CtaData, s: StyleOpts, invert = false): string {
-  const text = cta.text.trim()
-  const url = normalizeUrl(cta.url)
+/** Color and padding sit on the cell, not the link, so the button keeps its shape in Outlook. */
+function buttonTable(c: Ctx, align: Align, colors?: { bg: string; fg: string }): string {
+  const { d, s } = c
+  const text = d.cta.text.trim()
+  const url = normalizeUrl(d.cta.url)
   if (!text || !url) return ''
-  const family = FONT_STACKS[s.font].stack
-  if (invert) {
-    return `<table ${CELL}><tr><td bgcolor="#ffffff" style="border-radius:6px;"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:9px 18px;font-family:${family};font-size:13px;font-weight:bold;color:${esc(s.accent)};text-decoration:none;border-radius:6px;">${esc(text)}</a></td></tr></table>`
+  const bg = colors?.bg ?? s.buttonColor
+  const fg = colors?.fg ?? s.buttonTextColor
+  return `<table ${TABLE}${mark(c, 'button')}${alignAttr(align)}><tr><td bgcolor="${bg}" style="background-color:${bg};border-radius:${s.buttonRadius}px;padding:${s.buttonPadY}px ${s.buttonPadX}px;"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="${font(c, s.buttonSize, fg, 'font-weight:bold;text-decoration:none;')}">${esc(text)}</a></td></tr></table>`
+}
+
+function badgeTable(c: Ctx, align: Align, color = c.s.accent): string {
+  const text = c.d.badge.text.trim()
+  if (!c.d.badge.enabled || !text) return ''
+  return `<table ${TABLE}${mark(c, 'badge')}${alignAttr(align)}><tr><td style="border:1px solid ${color};border-radius:999px;padding:3px 12px;margin:0;font-family:${c.family};font-size:10px;line-height:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${color};">${esc(text)}</td></tr></table>`
+}
+
+interface StackOptions {
+  align?: Align
+  tone?: Tone
+  /** Leave out the name block, the contact lines, or the icons, badge and button. */
+  head?: boolean
+  contacts?: boolean
+  extras?: boolean
+  /** A layout's own mark between the name block and the contact lines. */
+  divider?: string
+  button?: { bg: string; fg: string }
+  badgeColor?: string
+}
+
+/** The rows almost every layout shows, top to bottom. */
+function stack(c: Ctx, options: StackOptions = {}): string {
+  const align = options.align ?? 'left'
+  const t = options.tone ?? tone(c)
+  const head = options.head !== false
+  const contacts = options.contacts !== false
+  let between = ''
+  if (head && contacts) {
+    between = options.divider !== undefined ? options.divider
+      : c.s.divider ? gap(6) + `<tr><td height="6" style="border-top:1px solid ${t.line};font-size:6px;line-height:6px;">&nbsp;</td></tr>`
+        : gap(6)
   }
-  return `<table ${CELL}><tr><td bgcolor="${esc(s.accent)}" style="border-radius:6px;"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:9px 18px;font-family:${family};font-size:13px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;">${esc(text)}</a></td></tr></table>`
+  return (head ? headRows(c, t, align) : '')
+    + between
+    + (contacts ? contactRows(c, t, align) : '')
+    + (options.extras === false ? '' : block(socialsTable(c, align), 10, align) + block(badgeTable(c, align, options.badgeColor), 10, align) + block(buttonTable(c, align, options.button), 12, align))
 }
 
-function bannerHtml(d: SignatureData): string {
-  const url = normalizeImageUrl(d.banner.imageUrl)
-  if (!url) return ''
-  const link = normalizeUrl(d.banner.linkUrl)
-  const img = `<img src="${esc(url)}" width="520" alt="" style="display:block;width:100%;max-width:520px;height:auto;border:0;border-radius:8px;" />`
-  return link
-    ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${img}</a>`
-    : img
+const sized = (width: number, inner: string) => `<table ${TABLE} width="${width}" style="width:${width}px;">${inner}</table>`
+
+/* ------------------------------ layouts ------------------------------ */
+
+/** Space the Photo Card needs for its side pictures plus a readable text column. */
+function cardSides(d: SignatureData, s: StyleOpts) {
+  const items = [
+    { url: d.photoUrl, alt: d.name, position: s.photoPosition, size: s.photoSize, shape: s.photoShape, part: 'photo' as const },
+    { url: d.logoUrl, alt: d.company, position: s.logoPosition, size: s.logoSize, shape: s.logoShape, part: 'logo' as const },
+  ].filter(item => item.url)
+  const side = (position: PicturePosition) => Math.max(0, ...items.filter(item => item.position === position).map(item => item.size + s.pictureGap))
+  return { items, left: side('left'), right: side('right') }
 }
 
-function disclaimerHtml(text: string, t: TextStyles): string {
-  const value = text.trim()
-  if (!value) return ''
-  return `<div style="margin-top:4px;padding-top:8px;border-top:1px solid #e5e7eb;font-family:${t.family};font-size:11px;line-height:1.55;color:${t.muted};">${esc(value)}</div>`
-}
-
-function handwrittenHtml(d: SignatureData): string {
-  const url = normalizeImageUrl(d.handwrittenUrl)
-  if (!url) return ''
-  return `<img src="${esc(url)}" width="180" alt="${esc(d.name)}" style="display:block;max-width:180px;max-height:60px;height:auto;border:0;margin-bottom:4px;" />`
-}
-
-function badgeHtml(d: SignatureData, t: TextStyles): string {
-  if (!d.badge.enabled || !d.badge.text.trim()) return ''
-  return `<span style="display:inline-block;padding:3px 12px;border:1px solid ${esc(t.accent)};border-radius:999px;font-family:${t.family};font-size:10px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${esc(t.accent)};">✔ ${esc(d.badge.text)}</span>`
-}
-
-function badgeRow(d: SignatureData, t: TextStyles): string {
-  const pill = badgeHtml(d, t)
-  if (!pill) return ''
-  return `<tr><td style="padding-top:10px;">${pill}</td></tr>`
-}
-
-function watermarkHtml(): string {
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#9aa3b2;padding-top:8px;">Sent with <a href="https://github.com/" style="color:#9aa3b2;">SigFree</a>, free signature studio</div>`
-}
-
-/** Hover rules survive only in clients that keep <style> blocks (Apple Mail). */
-function hoverStyleBlock(s: StyleOpts): string {
-  if (!s.hoverIcons) return ''
-  return '<style>a.sig-icon:hover{opacity:0.75}a.sig-link:hover{text-decoration:underline}</style>'
-}
-
-/* ------------------------------ templates ------------------------------ */
-
-function tplClassicBar(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="560" style="max-width:560px;"><tr>
-<td bgcolor="${esc(s.accent)}" width="4" style="width:4px;border-radius:2px;"></td>
-<td style="padding-left:16px;">
-  <table ${CELL}>
-    ${d.handwrittenUrl.trim() ? `<tr><td>${handwrittenHtml(d)}</td></tr>` : ''}
-    <tr><td style="font-family:${t.family};font-size:${t.size + 6}px;font-weight:bold;color:${s.accent};line-height:1.25;">${esc(d.name)}</td></tr>
-    ${titleLine(d, t)}
-    ${spacer(6)}
-    ${contactRows(d, t)}
-    ${socialsHtml(d, s, icons)}
-    ${badgeRow(d, t)}
-    ${cta ? `<tr><td style="padding-top:12px;">${cta}</td></tr>` : ''}
-  </table>
-</td>
-</tr></table>`.trim()
-}
-
-function tplCleanRows(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  const image = d.logoUrl.trim()
-    ? `<img src="${esc(normalizeImageUrl(d.logoUrl))}" width="130" alt="${esc(d.company || d.name)}" style="display:block;max-width:130px;height:auto;border:0;border-radius:8px;" />`
-    : d.photoUrl.trim()
-      ? `<img src="${esc(normalizeImageUrl(d.photoUrl))}" width="96" height="96" alt="${esc(d.name)}" style="display:block;width:96px;height:96px;border-radius:50%;border:0;" />`
-      : ''
-  const right = `
-  <table ${CELL}>
-    ${d.handwrittenUrl.trim() ? `<tr><td>${handwrittenHtml(d)}</td></tr>` : ''}
-    <tr><td style="font-family:${t.family};font-size:${t.size + 5}px;font-weight:bold;color:${t.color};line-height:1.25;">${esc(d.name)}</td></tr>
-    ${titleLine(d, t)}
-    ${spacer(5)}
-    ${contactRows(d, t)}
-    ${socialsHtml(d, s, icons)}
-    ${badgeRow(d, t)}
-    ${cta ? `<tr><td style="padding-top:12px;">${cta}</td></tr>` : ''}
-  </table>`
-  const main = image
-    ? `<table ${CELL}><tr><td valign="top" width="150" style="width:150px;padding-right:18px;">${image}</td><td valign="top">${right}</td></tr></table>`
-    : right
-  return `<table ${CELL} width="560" style="max-width:560px;"><tr><td>${main}</td></tr></table>`.trim()
-}
-
-function tplBandHeader(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const parts = [d.title.trim(), d.company.trim()].filter(Boolean).join(' · ')
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="560" style="max-width:560px;">
-<tr><td bgcolor="${esc(s.accent)}" style="padding:14px 16px;background-color:${esc(s.accent)};border-radius:6px 6px 0 0;">
-  ${d.handwrittenUrl.trim() ? handwrittenHtml(d) : ''}
-  <div style="font-family:${t.family};font-size:${t.size + 7}px;font-weight:bold;color:#ffffff;line-height:1.25;">${esc(d.name)}</div>
-  ${parts ? `<div style="font-family:${t.family};font-size:${t.size}px;color:rgba(255,255,255,0.85);line-height:1.5;">${esc(parts)}</div>` : ''}
-</td></tr>
-<tr><td style="padding:12px 16px 2px;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;">
-  <table ${CELL}>
-    ${contactRows(d, t)}
-    ${socialsHtml(d, s, icons)}
-    ${badgeRow(d, t)}
-    ${cta ? `<tr><td style="padding-top:12px;">${cta}</td></tr>` : ''}
-  </table>
-</td></tr>
-</table>`.trim()
-}
-
-function tplCompactLine(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const segments: string[] = []
-  segments.push(`<strong style="color:${s.accent};">${esc(d.name)}</strong>`)
-  const role = [d.title.trim(), d.company.trim()].filter(Boolean).join(', ')
-  if (role) segments.push(`<span style="color:${t.muted};">${esc(role)}</span>`)
-  if (d.phone.trim()) segments.push(`<a href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}" style="color:${t.color};text-decoration:none;">${esc(d.phone)}</a>`)
-  if (d.email.trim()) segments.push(`<a href="${esc(normalizeUrl(d.email))}" style="color:${t.color};text-decoration:none;">${esc(d.email)}</a>`)
-  if (d.website.trim()) segments.push(`<a href="${esc(normalizeUrl(d.website))}" style="color:${t.accent};text-decoration:none;">${esc(displayUrl(d.website))}</a>`)
-  const sep = `<span style="color:${t.muted};">&nbsp;&nbsp;·&nbsp;&nbsp;</span>`
-  const line1 = segments.join(sep)
-  const socialsInline = socialsHtml(d, s, icons, true)
-  const cta = d.cta.text.trim() && d.cta.url.trim()
-    ? `<a href="${esc(normalizeUrl(d.cta.url))}" target="_blank" rel="noopener noreferrer" style="color:#ffffff;background-color:${esc(s.accent)};text-decoration:none;font-size:11px;font-weight:bold;padding:4px 12px;border-radius:4px;">${esc(d.cta.text)}</a>`
-    : ''
-  const badge = badgeHtml(d, t)
-  const line2 = [socialsInline, cta, badge].filter(Boolean).join(sep)
-  return `
-<div style="font-family:${t.family};font-size:${t.size}px;color:${t.color};line-height:1.7;">
-<div>${line1}</div>
-${line2 ? `<div style="padding-top:4px;">${line2}</div>` : ''}
-</div>`.trim()
-}
-
-function tplCardCentered(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  const topImage = d.logoUrl.trim()
-    ? `<img src="${esc(normalizeImageUrl(d.logoUrl))}" width="140" alt="${esc(d.company || d.name)}" style="display:block;max-width:140px;height:auto;margin:0 auto 12px;border:0;" />`
-    : d.photoUrl.trim()
-      ? `<img src="${esc(normalizeImageUrl(d.photoUrl))}" width="84" height="84" alt="${esc(d.name)}" style="display:block;width:84px;height:84px;border-radius:50%;border:0;margin:0 auto 12px;" />`
-      : ''
-  return `
-<table ${CELL} width="460" align="center" style="max-width:460px;"><tr><td style="border:1px solid #e5e7eb;border-radius:10px;padding:24px;text-align:center;">
-  ${topImage}
-  ${d.handwrittenUrl.trim() ? `<div style="text-align:center;">${handwrittenHtml(d)}</div>` : ''}
-  <div style="font-family:${t.family};font-size:${t.size + 5}px;font-weight:bold;color:${s.accent};line-height:1.25;">${esc(d.name)}</div>
-  ${titleLine(d, t, t.muted, true)}
-  <div style="border-top:1px solid #eceef2;margin:12px auto;width:60%;"></div>
-  <table ${CELL} align="center">
-    ${contactRows(d, t, true)}
-  </table>
-  <div style="padding-top:10px;">${socialsHtml(d, s, icons, true)}</div>
-  <div style="padding-top:10px;">${badgeHtml(d, t)}</div>
-  ${cta ? `<div style="padding-top:14px;">${cta}</div>` : ''}
-</td></tr></table>`.trim()
-}
-
-function tplMinimalMono(d: SignatureData, s: StyleOpts): string {
-  const t = textStyle(s)
-  const rows: string[] = []
-  const add = (html: string): void => {
-    if (html) rows.push(html)
+// Explicit pixel widths survive signature editors that shrink percentage tables.
+function tplCesCard(c: Ctx): string {
+  const { d, s, width } = c
+  const { items, left: leftWidth, right: rightWidth } = cardSides(d, s)
+  const textWidth = width - leftWidth - rightWidth
+  const pictures = (position: PicturePosition) => {
+    const list = items.filter(item => item.position === position)
+    if (!list.length) return ''
+    const vertical = position === 'left' || position === 'right'
+    const cells = list.map((item, index) => {
+      const last = index === list.length - 1
+      const padding = last ? '0' : vertical ? `0 0 ${s.pictureGap}px 0` : `0 ${s.pictureGap}px 0 0`
+      return `<td valign="top" style="padding:${padding};">${image(c, item.url, item.size, item.alt, item.shape, item.part)}</td>`
+    })
+    return `<table ${TABLE}${position === 'right' ? ' align="right"' : ''}>${vertical ? cells.map(one => `<tr>${one}</tr>`).join('') : `<tr>${cells.join('')}</tr>`}</table>`
   }
-  if (d.phone.trim()) add(esc(d.phone))
-  if (d.mobile.trim()) add(`Mobile ${esc(d.mobile)}`)
-  if (d.email.trim()) add(esc(d.email))
-  if (d.website.trim()) add(esc(displayUrl(d.website)))
-  if (d.address.trim()) add(`<span style="color:${t.muted};">${esc(d.address)}</span>`)
-  const lines = rows
-    .map((row) => `<div style="font-family:${t.family};font-size:${t.size}px;color:${t.color};line-height:1.7;">${row}</div>`)
-    .join('')
-  const socials = socialTextLinks(d, t)
-  const cta =
-    d.cta.text.trim() && d.cta.url.trim()
-      ? `<div style="padding-top:10px;font-family:${t.family};font-size:11px;"><a href="${esc(normalizeUrl(d.cta.url))}" target="_blank" rel="noopener noreferrer" style="color:#ffffff;background-color:${esc(s.accent)};text-decoration:none;padding:6px 14px;border-radius:3px;">${esc(d.cta.text.toUpperCase())}</a></div>`
-      : ''
-  return `
-<div style="letter-spacing:0.5px;">
-  ${d.handwrittenUrl.trim() ? handwrittenHtml(d) : ''}
-  <div style="font-family:${t.family};font-size:${t.size + 2}px;color:${t.color};text-transform:uppercase;letter-spacing:3px;line-height:1.4;">${esc(d.name)}</div>
-  ${[d.title.trim(), d.company.trim()].filter(Boolean).length ? `<div style="font-family:${t.family};font-size:${t.size - 1}px;color:${t.muted};letter-spacing:1px;text-transform:uppercase;line-height:1.6;">${esc([d.title.trim(), d.company.trim()].filter(Boolean).join(' · '))}</div>` : ''}
-  <div style="border-top:2px solid ${esc(s.accent)};width:36px;margin:10px 0;"></div>
-  ${lines}
-  ${socials ? `<div style="padding-top:10px;">${socials}</div>` : ''}
-  ${cta}
-  ${d.badge.enabled ? `<div style="padding-top:10px;">${badgeHtml(d, t)}</div>` : ''}
-</div>`.trim()
+  const left = pictures('left'), right = pictures('right'), top = pictures('top'), bottom = pictures('bottom')
+  const columns = `<table ${TABLE} width="${width}" style="width:${width}px;table-layout:fixed;"><tr>`
+    + (left ? `<td width="${leftWidth}" valign="top" style="width:${leftWidth}px;">${left}</td>` : '')
+    + `<td width="${textWidth}" valign="top" style="width:${textWidth}px;word-wrap:break-word;overflow-wrap:break-word;"><table ${TABLE} width="${textWidth}" style="width:${textWidth}px;table-layout:fixed;">${stack(c)}</table></td>`
+    + (right ? `<td width="${rightWidth}" valign="top" style="width:${rightWidth}px;">${right}</td>` : '')
+    + '</tr></table>'
+  return sized(width, (top ? row(` style="padding-bottom:${s.pictureGap}px;"`, top) : '') + row('', columns) + (bottom ? row(` style="padding-top:${s.pictureGap}px;"`, bottom) : ''))
 }
 
-function tplDarkCard(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s, true)
-  const mutedOnDark = 'rgba(255,255,255,0.72)'
-  const contactLines = [
-    d.phone.trim() ? `<a href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}" style="color:#ffffff;text-decoration:none;">${esc(d.phone)}</a>` : '',
-    d.email.trim() ? `<a href="${esc(normalizeUrl(d.email))}" style="color:#ffffff;text-decoration:none;">${esc(d.email)}</a>` : '',
-    d.website.trim() ? `<a href="${esc(normalizeUrl(d.website))}" class="sig-link" style="color:${esc(s.accent)};text-decoration:none;">${esc(displayUrl(d.website))}</a>` : '',
+function tplClassicBar(c: Ctx): string {
+  const { s, width } = c
+  return sized(width, `<tr><td width="4" bgcolor="${s.accent}" style="width:4px;background-color:${s.accent};font-size:0;line-height:0;">&nbsp;</td><td width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td><td valign="top"><table ${TABLE}>${stack(c)}</table></td></tr>`)
+}
+
+/** Logo when there is one, otherwise the photo. */
+function leadPicture(c: Ctx): string {
+  const { d, s } = c
+  return d.logoUrl ? image(c, d.logoUrl, s.logoSize, d.company || d.name, s.logoShape, 'logo')
+    : d.photoUrl ? image(c, d.photoUrl, s.photoSize, d.name, s.photoShape, 'photo') : ''
+}
+
+function tplCleanRows(c: Ctx): string {
+  const { d, s, width } = c
+  const picture = leadPicture(c)
+  const size = (d.logoUrl ? s.logoSize : s.photoSize) + s.pictureGap
+  const text = `<table ${TABLE}>${stack(c)}</table>`
+  return sized(width, picture ? `<tr><td width="${size}" valign="top" style="width:${size}px;">${picture}</td><td valign="top">${text}</td></tr>` : row('', text))
+}
+
+function tplBandHeader(c: Ctx): string {
+  const { s, width } = c
+  const t = tone(c)
+  const body = stack(c, { head: false })
+  return sized(width,
+    row(` bgcolor="${s.accent}" style="background-color:${s.accent};padding:14px 16px;"`, `<table ${TABLE}>${headRows(c, toneOn(s.accent), 'left')}</table>`)
+    + (body ? row(` style="padding:12px 16px;border-left:1px solid ${t.line};border-right:1px solid ${t.line};border-bottom:1px solid ${t.line};"`, `<table ${TABLE}>${body}</table>`) : ''))
+}
+
+function tplCompactLine(c: Ctx): string {
+  const { d, s, width } = c
+  const t = tone(c)
+  const sign = SEPARATORS[s.separator].mark
+  const between = `<span style="color:${t.muted};">&nbsp;&nbsp;${sign ? `${sign}&nbsp;&nbsp;` : ''}</span>`
+  const link = (href: string, text: string, color: string) => {
+    const inner = href ? `<a href="${esc(href)}" style="color:${color};text-decoration:none;">${esc(text)}</a>` : esc(text)
+    return `<span${mark(c, 'contact')}>${inner}</span>`
+  }
+  const title = [d.title.trim(), d.company.trim()].filter(Boolean).join(', ')
+  // The one line keeps phone, email and website, but only the ones left on in Show and order, in your order.
+  const contact: Partial<Record<FieldKey, () => string>> = {
+    phone: () => link(normalizeUrl(`tel:${d.phone.replace(/[^\d+]/g, '')}`), d.phone.trim(), t.text),
+    email: () => link(normalizeUrl(d.email), d.email.trim(), t.text),
+    website: () => link(normalizeUrl(d.website), displayUrl(d.website), t.link),
+  }
+  const parts = [
+    d.name.trim() ? `<span${mark(c, 'name')} style="color:${t.name};${s.nameBold ? 'font-weight:bold;' : ''}">${esc(d.name)}</span>` : '',
+    title ? `<span${mark(c, 'title')} style="color:${t.muted};">${esc(title)}</span>` : '',
+    ...parseFieldOrder(s.fieldOrder).map(key => (d[key].trim() ? contact[key]?.() ?? '' : '')),
   ].filter(Boolean)
-  const contactHtml = contactLines
-    .map((line) => `<tr><td style="font-family:${t.family};font-size:${t.size}px;line-height:1.7;color:#ffffff;">${line}</td></tr>`)
-    .join('')
-  return `
-<table ${CELL} width="520" style="max-width:520px;"><tr><td bgcolor="#030712" style="background-color:#030712;border-radius:12px;padding:22px 26px;">
-  ${d.logoUrl.trim() ? `<img src="${esc(normalizeImageUrl(d.logoUrl))}" width="120" alt="" style="display:block;max-width:120px;height:auto;margin-bottom:10px;border:0;" />` : ''}
-  ${d.handwrittenUrl.trim() ? handwrittenHtml(d) : ''}
-  <div style="font-family:${t.family};font-size:${t.size + 6}px;font-weight:bold;color:#ffffff;line-height:1.25;">${esc(d.name)}</div>
-  ${titleLine(d, { ...t, muted: mutedOnDark }, mutedOnDark, true)}
-  <div style="border-top:1px solid rgba(255,255,255,0.18);margin:12px 0;"></div>
-  <table ${CELL}>
-    ${contactHtml}
-    ${socialsHtml(d, s, icons)}
-    ${(() => { const pill = d.badge.enabled ? badgeHtml(d, { ...t, accent: '#ffffff' }) : ''; return pill ? `<tr><td style="padding-top:10px;">${pill.replace('border:1px solid #ffffff', `border:1px solid ${esc(s.accent)}`)}</td></tr>` : '' })()}
-    ${cta ? `<tr><td style="padding-top:12px;">${cta}</td></tr>` : ''}
-  </table>
-</td></tr></table>`.trim()
+  const extras = [socialsTable(c, 'left'), buttonTable(c, 'left'), badgeTable(c, 'left')].filter(Boolean)
+    .map(table => `<td valign="middle">${table}</td>`).join('<td width="12" style="width:12px;font-size:0;line-height:0;">&nbsp;</td>')
+  return sized(width, row(cell(c, '', 'left', font(c, s.baseSize, t.text)), parts.join(between)) + (extras ? row(' style="padding-top:8px;"', `<table ${TABLE}><tr>${extras}</tr></table>`) : ''))
 }
 
-function tplGradientEdge(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="560" style="max-width:560px;">
-<tr><td bgcolor="${esc(s.accent)}" style="height:4px;font-size:0;line-height:0;background-color:${esc(s.accent)};">&nbsp;</td></tr>
-<tr><td style="padding-top:14px;">
-  <table ${CELL}>
-    ${d.handwrittenUrl.trim() ? `<tr><td>${handwrittenHtml(d)}</td></tr>` : ''}
-    <tr><td style="font-family:${t.family};font-size:${t.size + 6}px;font-weight:bold;color:${esc(s.accent)};line-height:1.25;">${esc(d.name)}</td></tr>
-    ${titleLine(d, t)}
-    ${spacer(5)}
-    ${contactRows(d, t)}
-    ${socialsHtml(d, s, icons)}
-    ${badgeRow(d, t)}
-    ${cta ? `<tr><td style="padding-top:12px;">${cta}</td></tr>` : ''}
-  </table>
-</td></tr>
-</table>`.trim()
+function tplCardCentered(c: Ctx): string {
+  const { s, width } = c
+  const picture = leadPicture(c)
+  return sized(width, (picture ? row(' align="center" style="padding-bottom:12px;"', framed(picture, 'center')) : '')
+    + stack(c, { align: 'center', divider: row(' align="center" style="padding:12px 0;"', rule(Math.round(width * 0.6), 1, s.dividerColor, 'center')) }))
 }
 
-function tplTwoColumn(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="560" style="max-width:560px;"><tr>
-<td valign="top" style="padding-right:20px;">
-  ${d.handwrittenUrl.trim() ? handwrittenHtml(d) : ''}
-  <table ${CELL}>
-    <tr><td style="font-family:${t.family};font-size:${t.size + 5}px;font-weight:bold;color:${s.accent};line-height:1.25;">${esc(d.name)}</td></tr>
-    ${titleLine(d, t)}
-    ${spacer(5)}
-    ${contactRows(d, t)}
-  </table>
-</td>
-<td valign="top" align="right" style="text-align:right;border-left:1px solid #e5e7eb;padding-left:20px;">
-  ${d.photoUrl.trim() ? `<img src="${esc(normalizeImageUrl(d.photoUrl))}" width="72" height="72" alt="" style="display:block;width:72px;height:72px;border-radius:50%;border:0;margin:0 0 10px auto;" />` : ''}
-  ${socialsHtml(d, s, icons, true)}
-  ${badgeHtml(d, t) ? `<div style="padding-top:10px;">${badgeHtml(d, t)}</div>` : ''}
-  ${cta ? `<div style="padding-top:12px;">${cta}</div>` : ''}
-</td>
-</tr></table>`.trim()
+function tplMinimalMono(c: Ctx): string {
+  const { d, s, width } = c
+  const t = tone(c)
+  const upper = (size: number, color: string, spacing: number) => font(c, size, color, `text-transform:uppercase;letter-spacing:${spacing}px;`)
+  const written = handwritten(c)
+  const title = role(c)
+  const links = SOCIALS.flatMap(network => {
+    const parsed = parseSocialValue(network, d.socials[network.key] ?? '')
+    return parsed ? [`<a href="${esc(parsed.profileUrl)}" target="_blank" rel="noopener noreferrer" style="color:${t.link};text-decoration:none;">${esc(network.label)}</a>`] : []
+  })
+  return sized(width, (written ? row(' style="padding-bottom:4px;"', written) : '')
+    + row(cell(c, 'name', 'left', upper(s.nameSize, t.name, 3)), esc(d.name))
+    + (title ? row(cell(c, 'title', 'left', upper(s.titleSize, t.muted, 1)), esc(title)) : '')
+    + (d.tagline.trim() ? row(cell(c, 'title', 'left', font(c, s.baseSize, t.muted)), esc(d.tagline.trim())) : '')
+    + row(' style="padding:10px 0;"', rule(36, 2, s.accent, 'left'))
+    + contactRows(c, t, 'left')
+    + (links.length ? row(`${mark(c, 'icons')} style="padding-top:10px;${upper(10, t.muted, 2)}"`, links.join('&nbsp;&nbsp;·&nbsp;&nbsp;')) : '')
+    + block(buttonTable(c, 'left'), 12) + block(badgeTable(c, 'left'), 10))
 }
 
-function tplStackCenter(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="480" align="center" style="max-width:480px;text-align:center;"><tr><td align="center">
-  ${d.handwrittenUrl.trim() ? `<div align="center">${handwrittenHtml(d)}</div>` : ''}
-  <div style="font-family:${t.family};font-size:${t.size + 6}px;font-weight:bold;color:${t.color};line-height:1.25;">${esc(d.name)}</div>
-  ${titleLine(d, t, undefined, true)}
-  <div style="border-top:2px solid ${esc(s.accent)};width:48px;margin:12px auto;"></div>
-  <table ${CELL} align="center">
-    ${contactRows(d, t, true)}
-  </table>
-  <div style="padding-top:10px;">${socialsHtml(d, s, icons, true)}</div>
-  <div style="padding-top:10px;">${badgeHtml(d, t)}</div>
-  ${cta ? `<div style="padding-top:14px;">${cta}</div>` : ''}
-</td></tr></table>`.trim()
+/** The dark surface comes from the box around the layout, see renderSignature. */
+const DARK = '#0b1220'
+const darkSurface = (s: StyleOpts) => s.bgColor || DARK
+
+function tplDarkCard(c: Ctx): string {
+  const { d, s, width } = c
+  // Text is picked for the color the box really shows, so a see-through Dark Card stays readable.
+  const surface = mixWhite(darkSurface(s), s.bgSeeThrough)
+  const t = toneOn(surface)
+  const buttonText = surface === '#ffffff' ? '#fefefe' : surface === '#000000' ? '#111111' : surface
+  const logo = d.logoUrl ? image(c, d.logoUrl, s.logoSize, d.company || d.name, s.logoShape, 'logo') : ''
+  return sized(width, (logo ? row(' style="padding-bottom:10px;"', logo) : '')
+    + stack(c, { tone: t, button: { bg: t.text, fg: buttonText }, badgeColor: t.text, divider: gap(6) + `<tr><td height="6" style="border-top:1px solid ${t.line};font-size:6px;line-height:6px;">&nbsp;</td></tr>` }))
 }
 
-const TEMPLATE_RENDERERS: Record<StyleOpts['template'], (d: SignatureData, s: StyleOpts, icons: IconUrls) => string> = {
+function tplGradientEdge(c: Ctx): string {
+  const { s, width } = c
+  return sized(width, `<tr><td height="4" bgcolor="${s.accent}" style="height:4px;background-color:${s.accent};font-size:4px;line-height:4px;">&nbsp;</td></tr>` + row(' style="padding-top:14px;"', `<table ${TABLE}>${stack(c)}</table>`))
+}
+
+function tplTwoColumn(c: Ctx): string {
+  const { d, s, width } = c
+  const t = tone(c)
+  const photo = d.photoUrl ? image(c, d.photoUrl, s.photoSize, d.name, s.photoShape, 'photo') : ''
+  const side = (photo ? row(' align="right"', framed(photo, 'right')) : '')
+    + block(socialsTable(c, 'right'), photo ? 10 : 0, 'right')
+    + block(badgeTable(c, 'right'), 10, 'right')
+    + block(buttonTable(c, 'right'), 12, 'right')
+  return sized(width, `<tr><td valign="top"${side ? ' style="padding-right:20px;"' : ''}><table ${TABLE}>${stack(c, { extras: false })}</table></td>`
+    + (side ? `<td valign="top" align="right" style="border-left:1px solid ${t.line};padding-left:20px;"><table ${TABLE} align="right">${side}</table></td>` : '')
+    + '</tr>')
+}
+
+function tplStackCenter(c: Ctx): string {
+  const { s, width } = c
+  return sized(width, stack(c, { align: 'center', divider: row(' align="center" style="padding:12px 0;"', rule(48, 2, s.accent, 'center')) }))
+}
+
+const TEMPLATES: Record<StyleOpts['template'], (c: Ctx) => string> = {
   classicBar: tplClassicBar,
   cleanRows: tplCleanRows,
   bandHeader: tplBandHeader,
@@ -413,66 +369,43 @@ const TEMPLATE_RENDERERS: Record<StyleOpts['template'], (d: SignatureData, s: St
   cesCard: tplCesCard,
 }
 
-// ponytail: explicit pixel widths survive signature editors that shrink percentage tables.
-function tplCesCard(d: SignatureData, s: StyleOpts, icons: IconUrls): string {
-  const t = textStyle(s)
-  const items = [{ url: d.photoUrl, alt: d.name, position: s.photoPosition, size: s.photoSize }, { url: d.logoUrl, alt: d.company, position: s.logoPosition, size: s.logoSize }].filter(item => item.url)
-  const sideWidth = (position: string) => Math.max(0, ...items.filter(item => item.position === position).map(item => item.size + s.pictureGap))
-  const leftWidth = sideWidth('left'), rightWidth = sideWidth('right')
-  const width = Math.max(s.signatureWidth, leftWidth + rightWidth + s.padding * 2 + 140)
-  const innerWidth = width - s.padding * 2
-  const textWidth = innerWidth - leftWidth - rightWidth
-  const pictures = (position: StyleOpts['photoPosition']) => {
-    const vertical = position === 'left' || position === 'right'
-    const cells = items.filter(item => item.position === position)
-      .map(({ url, alt, size }) => `<td style="padding:${vertical ? `0 0 ${s.pictureGap}px` : `0 ${s.pictureGap}px ${s.pictureGap}px 0`};"><img src="${esc(url)}" width="${size}" alt="${esc(alt)}" style="display:block;width:${size}px;height:auto;border:0;border-radius:6px;" /></td>`)
-    return cells.length ? `<table ${CELL} ${position === 'right' ? 'align="right"' : ''}>${vertical ? cells.map(cell => `<tr>${cell}</tr>`).join('') : `<tr>${cells.join('')}</tr>`}</table>` : ''
-  }
-  const left = pictures('left'), right = pictures('right'), top = pictures('top'), bottom = pictures('bottom')
-  const cta = ctaHtml(d.cta, s)
-  return `
-<table ${CELL} width="${width}" style="width:${width}px;table-layout:fixed;${s.showBorder ? 'border:1px solid #e2e2e2;' : ''}background:#ffffff;">
-<tr><td style="padding:${s.padding}px;">
-  ${top}
-  <table ${CELL} width="${innerWidth}" style="width:${innerWidth}px;table-layout:fixed;"><tr>
-    ${left ? `<td width="${leftWidth}" valign="top" style="width:${leftWidth}px;">${left}</td>` : ''}
-    <td width="${textWidth}" valign="top" style="width:${textWidth}px;word-wrap:break-word;overflow-wrap:break-word;">
-      <table ${CELL} width="${textWidth}" style="width:${textWidth}px;table-layout:fixed;">
-        ${d.handwrittenUrl ? `<tr><td>${handwrittenHtml(d)}</td></tr>` : ''}
-        <tr><td style="font-family:${t.family};font-size:${t.size + 3}px;font-weight:bold;color:${t.color};line-height:1.25;">${esc(d.name)}</td></tr>
-        ${titleLine(d, t)}
-        ${spacer(6)}
-        ${contactRows(d, t)}
-        ${socialsHtml(d, s, icons)}
-        ${badgeRow(d, t)}
-        ${cta ? `<tr><td style="padding-top:10px;">${cta}</td></tr>` : ''}
-      </table>
-    </td>
-    ${right ? `<td width="${rightWidth}" valign="top" style="width:${rightWidth}px;">${right}</td>` : ''}
-  </tr></table>
-  ${bottom ? `<table ${CELL}><tr><td style="padding-top:10px;">${bottom}</td></tr></table>` : ''}
-</td></tr>
-</table>`.trim()
+/** The change a layout pick makes. Card and Dark Card come with their rounded corners when the box corners are straight. */
+export function pickLayout(style: StyleOpts, template: TemplateId): Partial<StyleOpts> {
+  const corners = LAYOUT_CORNERS[template]
+  return corners && style.borderRadius === 0 ? { template, borderRadius: corners } : { template }
 }
 
-/** Full signature markup: main block, banner, disclaimer, optional watermark. */
-export function renderSignature(data: SignatureData, style: StyleOpts, icons: IconUrls = {}): string {
-  data = normalizeData(data)
-  style = normalizeStyle(style)
-  data.photoUrl = normalizeImageUrl(data.photoUrl)
-  data.logoUrl = normalizeImageUrl(data.logoUrl)
-  data.handwrittenUrl = normalizeImageUrl(data.handwrittenUrl)
-  data.banner.imageUrl = normalizeImageUrl(data.banner.imageUrl)
-  const t = textStyle(style)
-  const main = TEMPLATE_RENDERERS[style.template](data, style, icons)
-  const banner = bannerHtml(data)
-  const disclaimer = data.disclaimer.trim() ? disclaimerHtml(data.disclaimer, t) : ''
-  return `
-${hoverStyleBlock(style)}
-<table ${CELL} style="${style.template === 'cesCard' ? '' : 'max-width:560px;'}">
-<tr><td>${main}</td></tr>
-${banner ? `<tr><td style="padding-top:14px;">${banner}</td></tr>` : ''}
-${disclaimer ? `<tr><td style="padding-top:10px;">${disclaimer}</td></tr>` : ''}
-${data.watermark ? `<tr><td>${watermarkHtml()}</td></tr>` : ''}
-</table>`.trim()
+/** Full signature: sign-off, the layout in its box, banner, disclaimer, optional SigFree line. */
+export function renderSignature(data: SignatureData, style: StyleOpts, icons: IconUrls = {}, options: RenderOptions = {}): string {
+  const d = normalizeData(data)
+  const s = normalizeStyle(style)
+  d.photoUrl = normalizeImageUrl(d.photoUrl)
+  d.logoUrl = normalizeImageUrl(d.logoUrl)
+  d.handwrittenUrl = normalizeImageUrl(d.handwrittenUrl)
+  d.banner.imageUrl = normalizeImageUrl(d.banner.imageUrl)
+
+  // Two layouts are a box by nature: Card always has its border, Dark Card always has its surface.
+  const card = s.template === 'cardCentered'
+  const dark = s.template === 'darkCard'
+  const fill = boxFill(dark ? darkSurface(s) : s.bgColor, s.bgSeeThrough)
+  const border = s.showBorder || card ? s.borderWidth : 0
+  const padding = card || dark ? Math.max(s.padding, 16) : s.padding
+  const radius = s.borderRadius
+  const sides = s.template === 'cesCard' ? cardSides(d, s) : { left: 0, right: 0 }
+  const inner = Math.max(s.signatureWidth - 2 * (padding + border), sides.left + sides.right + 140)
+  const width = inner + 2 * (padding + border)
+
+  const c: Ctx = { d, s, icons, o: options, family: FONT_STACKS[s.font][options.safeFonts ? 'safe' : 'stack'], width: inner }
+  const t = tone(c)
+  const boxStyle = `padding:${padding}px;${border ? `border:${border}px solid ${s.borderColor};` : ''}${radius ? `border-radius:${radius}px;` : ''}${fill ? fill.css : ''}`
+  const bannerLink = normalizeUrl(d.banner.linkUrl)
+  const banner = d.banner.imageUrl ? image(c, d.banner.imageUrl, width, bannerLink ? displayUrl(bannerLink) : '', s.bannerRadius, 'banner') : ''
+
+  return `<table ${TABLE} width="${width}" style="width:${width}px;">`
+    + (d.signoff.trim() ? row(`${mark(c, 'signoff')} style="padding-bottom:8px;${font(c, s.baseSize, t.text)}"`, esc(d.signoff.trim())) : '')
+    + row(`${mark(c, 'box')}${fill ? ` bgcolor="${fill.solid}"` : ''} style="${boxStyle}"`, TEMPLATES[s.template](c))
+    + (banner ? row(' style="padding-top:14px;"', bannerLink ? `<a href="${esc(bannerLink)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">${banner}</a>` : banner) : '')
+    + (d.disclaimer.trim() ? gap(10) + row(`${mark(c, 'disclaimer')} style="padding-top:8px;border-top:1px solid ${t.line};margin:0;font-family:${c.family};font-size:11px;line-height:16px;color:${t.muted};"`, esc(d.disclaimer.trim())) : '')
+    + (d.watermark ? row(` style="padding-top:8px;margin:0;font-family:${c.family};font-size:10px;line-height:14px;color:${t.muted};"`, 'Made with SigFree') : '')
+    + '</table>'
 }

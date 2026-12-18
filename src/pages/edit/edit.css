@@ -1,0 +1,76 @@
+/* Edit page. 1100px and wider: controls on the left, the signature on the right, stuck under the top bar.
+   Narrower: one column with the signature first; the signature stays stuck under the top bar while the controls scroll. */
+.edit { display: grid; gap: 8px; align-items: start; min-width: 0; }
+.edit-side { display: contents; }
+.edit-controls { display: grid; gap: 12px; align-content: start; min-width: 0; margin-top: 8px; }
+
+/* Toolbar: signature menu, undo and redo on one side, preview choices on the other. */
+.edit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.edit-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.edit-group-start { flex-wrap: nowrap; gap: 2px; }
+.edit-group-start .menu-wrap { min-width: 0; margin-right: 6px; }
+.edit-group-start .menu-button { padding: 0 14px; }
+.edit-group-start .menu-button span { min-width: 0; }
+.edit-bar .row-inline { min-height: 38px; padding: 0; gap: 10px; }
+.edit-bar .row-inline .row-label { font-size: .93em; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.edit-bar .segmented { flex-wrap: nowrap; }
+/* Preview choices show icons only; the words stay for screen readers and the hover tip. */
+.edit-bar .seg span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.edit-bar .seg { min-width: 30px; padding: 0 7px; }
+
+/* The signature. */
+.edit-view { min-width: 0; }
+.edit-paper .paper-inner { zoom: var(--edit-zoom, 1); }
+/* The shared paper turns clicks off on links. A linked banner carries its mark on the picture inside the link,
+   so that picture takes the click again. The paper still stops the link from opening. */
+.edit-paper a [data-part] { pointer-events: auto; }
+
+/* Controls. */
+.edit-notices { display: grid; gap: 8px; }
+.edit-note { border-color: var(--line); background: var(--surface); }
+.edit-note .icon { color: var(--accent); }
+.edit-sections { min-width: 0; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+/* A line only between sections that show, also while Find hides some. */
+.edit-sections .section { border-top: 0; }
+.edit-sections .section ~ .section { border-top: 1px solid var(--line); }
+.edit-sections [data-part].flash { margin-inline: -8px; padding-inline: 8px; border-radius: 10px; animation: flash 1.4s var(--ease); }
+.edit-sections:empty { display: none; }
+.edit-empty { padding: 4px 2px; color: var(--muted); overflow-wrap: anywhere; }
+
+@media (min-width: 1100px) {
+  .edit { grid-template-columns: minmax(360px, 400px) minmax(0, 1fr); grid-template-areas: "controls side"; column-gap: 24px; }
+  /* The signature column never grows past the window, so it all stays in view; the paper scrolls inside when it must.
+     It is one framed stage: the toolbar on top, the signature on a fine dot grid below. */
+  .edit-side { grid-area: side; position: sticky; top: 76px; z-index: 5; display: flex; flex-direction: column; min-width: 0; max-height: calc(100dvh - 96px);
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+  .edit-bar { padding: 8px 10px 8px 8px; border-bottom: 1px solid var(--line); }
+  .edit-view { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; padding: 56px 40px;
+    background-image: radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1.2px); background-size: 18px 18px; }
+  .edit-view .paper:not(.phone) { width: 100%; max-width: 760px; margin-inline: auto; }
+  .edit-view .paper { box-shadow: 0 0 0 1px color-mix(in srgb, #000 30%, transparent), 0 12px 32px rgb(0 0 0 / .28); }
+  .edit.is-free .edit-view { padding: 16px; background-image: none; }
+  .edit-view > * { flex: 0 1 auto; min-height: 0; }
+  .edit-controls { grid-area: controls; margin-top: 0; }
+}
+
+@media (max-width: 1099.98px) {
+  .edit-view { position: sticky; top: 52px; z-index: 5; margin: 0 calc(-1 * var(--page-pad)); padding: 8px var(--page-pad) 4px; background: var(--bg); }
+  .edit-view .paper { max-height: min(42vh, 400px); }
+  .edit.is-free .edit-view { position: static; margin: 0; padding: 8px 0 0; background: none; }
+}
+
+@media (max-width: 640px) {
+  .edit-view .paper { max-height: 30vh; }
+  .edit-bar .seg { min-width: 44px; padding: 0 10px; }
+  .edit-group-end { flex: 1 1 100%; gap: 8px; }
+  .edit-group-end .row-inline { margin-left: auto; }
+  .edit-group-start { flex: 1 1 100%; }
+  .edit-group-start .menu-wrap { flex: 0 1 auto; margin-right: auto; }
+  .edit-bar .btn { min-height: 44px; }
+  .edit-bar .btn-icon { width: 44px; }
+  .edit-bar .seg { min-height: 38px; }
+  .edit-bar .row-inline { min-height: 44px; }
+  .edit-controls .search { min-height: 44px; }
+  /* 16px text keeps iPhone from zooming in when a field is tapped. */
+  .edit-controls :is(.field, .select select, .number-box input) { font-size: 16px; }
+}
