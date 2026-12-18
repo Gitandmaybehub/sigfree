@@ -1,5 +1,5 @@
-import type { SignatureData, StyleOpts } from '../types'
-import { FONT_STACKS, ICON_RADII, TEMPLATE_META } from '../types'
+import type { SignatureData, StyleOpts, FieldKey } from '../types'
+import { FIELD_KEYS, FONT_STACKS, ICON_RADII, IMAGE_RADII, LAYOUT_CORNERS, RANGES, SEPARATORS, TEMPLATE_META } from '../types'
 import { DEFAULT_DATA, DEFAULT_STYLE } from './presets'
 
 function object(raw: unknown, label: string): Record<string, unknown> {
@@ -39,23 +39,61 @@ export function normalizeData(raw: unknown): SignatureData {
   return result
 }
 
+const HEX = /^#[\da-f]{6}$/i
+const SHORT_HEX = /^#[\da-f]{3}$/i
+const COLOR_KEYS = ['accent', 'textColor', 'mutedColor', 'nameColor', 'linkColor', 'borderColor', 'dividerColor', 'buttonColor', 'buttonTextColor'] as const
+
+/** Contact lines you chose to show, in your order. Unknown names and repeats are dropped. */
+export function parseFieldOrder(value: string): FieldKey[] {
+  const seen = new Set<FieldKey>()
+  for (const part of value.split(',')) {
+    const key = part.trim() as FieldKey
+    if (FIELD_KEYS.includes(key)) seen.add(key)
+  }
+  return [...seen]
+}
+
+/**
+ * Styles saved before version 2 have fewer settings. The missing ones are filled from
+ * what that signature already looked like, so an old signature keeps its look.
+ */
 export function normalizeStyle(raw: unknown): StyleOpts {
+  const input = object(raw, 'Style')
   const result = mergeFields(DEFAULT_STYLE, raw, 'Style')
+  const has = (key: keyof StyleOpts) => Object.hasOwn(input, key)
+  if (!has('nameColor')) result.nameColor = result.textColor
+  if (!has('linkColor')) result.linkColor = result.accent
+  if (!has('buttonColor')) result.buttonColor = result.accent
+  if (!has('nameSize')) result.nameSize = result.baseSize + 3
+  if (!has('titleSize')) result.titleSize = result.baseSize + 1
+  if (!has('iconGap')) result.iconGap = Math.round(result.iconSize / 3)
+
   if (!Object.hasOwn(TEMPLATE_META, result.template)) throw new Error('Choose a valid template.')
+  // Before the box had its own corner setting, Card and Dark Card were always drawn rounded. Old saves keep that look.
+  if (!has('bgSeeThrough') && Number.isFinite(result.borderRadius)) result.borderRadius = Math.max(result.borderRadius, LAYOUT_CORNERS[result.template] ?? 0)
   if (!Object.hasOwn(FONT_STACKS, result.font)) throw new Error('Choose a valid font.')
+  if (!Object.hasOwn(SEPARATORS, result.separator)) throw new Error('Choose a valid separator.')
+  if (!['none', 'letter', 'word'].includes(result.labelStyle)) throw new Error('Choose a valid label style.')
   for (const position of [result.photoPosition, result.logoPosition]) {
     if (!['left', 'right', 'top', 'bottom'].includes(position)) throw new Error('Choose a valid picture position.')
   }
-  for (const [key, min, max] of [['signatureWidth', 360, 720], ['photoSize', 40, 120], ['logoSize', 40, 120], ['pictureGap', 0, 32], ['padding', 0, 24]] as const) {
-    if (!Number.isInteger(result[key]) || result[key] < min || result[key] > max) throw new Error(`${key} must be ${min} to ${max}.`)
+  for (const shape of [result.photoShape, result.logoShape]) {
+    if (!Object.hasOwn(IMAGE_RADII, shape)) throw new Error('Choose a valid picture shape.')
   }
   if (!Object.hasOwn(ICON_RADII, result.iconShape)) throw new Error('Choose a valid icon shape.')
-  if (result.iconColor !== 'brand' && !/^#[\da-f]{6}$/i.test(result.iconColor)) throw new Error('Icon color must be brand or a hex value.')
-  for (const color of [result.accent, result.textColor, result.mutedColor]) {
-    if (!/^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(color)) throw new Error('Colors must use a hex value.')
+  for (const [key, [min, max]] of Object.entries(RANGES) as [keyof typeof RANGES, readonly [number, number]][]) {
+    const value = result[key]
+    if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${key} must be ${min} to ${max}.`)
+    result[key] = Math.round(value)
   }
-  if (!Number.isFinite(result.baseSize) || result.baseSize < 11 || result.baseSize > 16) throw new Error('Text size must be 11 to 16.')
-  if (!Number.isFinite(result.iconSize) || result.iconSize < 16 || result.iconSize > 28) throw new Error('Icon size must be 16 to 28.')
+  for (const key of COLOR_KEYS) {
+    // Old saves could hold a three digit color. Widen it so every color is six digits.
+    if (SHORT_HEX.test(result[key])) result[key] = '#' + [...result[key].slice(1)].map(c => c + c).join('')
+    if (!HEX.test(result[key])) throw new Error('Colors must use a hex value.')
+  }
+  if (result.bgColor !== '' && !HEX.test(result.bgColor)) throw new Error('Background must be empty or a hex value.')
+  if (result.iconColor !== 'brand' && !HEX.test(result.iconColor)) throw new Error('Icon color must be brand or a hex value.')
+  result.fieldOrder = parseFieldOrder(result.fieldOrder).join(',')
   return result
 }
 
@@ -69,7 +107,7 @@ export function normalizeImageUrl(raw: string): string {
 export function normalizeUrl(raw: string, webOnly = false): string {
   const value = raw.trim()
   // eslint-disable-next-line no-control-regex -- Reject characters that browsers silently strip from URL schemes.
-  if (!value || /[\u0000-\u0020\u007f]/.test(value)) return ''
+  if (!value || /[\u0000- \u007f]/.test(value)) return ''
   if (!webOnly) {
     if (/^mailto:[^<>]+@[^<>]+$/i.test(value) || /^tel:\+?[\d().-]+$/i.test(value)) return value
     if (/^[\w.+-]+@[\w.-]+\.\w+$/.test(value)) return `mailto:${value}`

@@ -1,35 +1,42 @@
+import { api } from './api'
+import type { HostedImage } from './api'
+
 const MAX_BYTES = 5 * 1024 * 1024
 
-/** Hosts a picture through the local server. Returns a public https URL that email apps can load. */
-export async function hostImage(image: Blob): Promise<string> {
-  const response = await fetch('/api/images', {
-    method: 'POST', headers: { 'X-Sigfree-Upload': '1' }, body: image,
-    signal: AbortSignal.timeout(90000),
-  })
-  const result = await response.json().catch(() => ({}))
-  if (!response.ok || typeof result.url !== 'string') throw new Error(result.error || 'Picture upload failed. Try again.')
-  return result.url
+/** Hosts picture bytes as they are. Returns the public link and the real size. */
+export function hostImage(image: Blob): Promise<HostedImage> {
+  return api.uploadImage(image)
 }
 
-/** Shrinks JPG, PNG and WebP to 480px before hosting. GIF keeps its animation and HEIC converts on the Mac. */
-export async function uploadPhoto(file: File): Promise<string> {
-  if (file.size > MAX_BYTES) throw new Error('Choose an image smaller than 5 MB.')
-  const heic = /\.hei[cf]$/i.test(file.name) || ['image/heic', 'image/heif'].includes(file.type)
+const isHeic = (file: File) => /\.hei[cf]$/i.test(file.name) || ['image/heic', 'image/heif'].includes(file.type)
+
+/**
+ * Prepares a picture for email and hosts it.
+ * JPG, PNG and WebP shrink so the longest side is at most `maxPx` (twice the size shown, for sharp phone screens).
+ * GIF keeps its animation. HEIC converts on the Mac. WebP becomes PNG or JPG, because Outlook cannot show WebP.
+ */
+export async function uploadPhoto(file: File, maxPx = 480): Promise<HostedImage> {
+  if (file.size > MAX_BYTES) throw new Error('Choose a picture smaller than 5 MB.')
+  const heic = isHeic(file)
   if (!heic && !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
-    throw new Error('Choose a JPG, PNG, GIF, WebP or HEIC image.')
+    throw new Error('Choose a JPG, PNG, GIF, WebP or HEIC picture.')
   }
   if (heic || file.type === 'image/gif') return hostImage(file)
-  const bitmap = await createImageBitmap(file)
+  let bitmap: ImageBitmap
+  try { bitmap = await createImageBitmap(file) } catch { throw new Error('This picture is damaged or cannot be read. Choose another one.') }
   try {
-    const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, maxPx / Math.max(bitmap.width, bitmap.height))
+    // A small JPG or PNG is sent untouched, so the same picture always gets the same link.
+    if (scale === 1 && file.type !== 'image/webp') return hostImage(file)
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not read this picture.')
+    ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Could not resize this picture.')), type, 0.85))
+    const keepClear = file.type === 'image/png' || file.type === 'image/webp'
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Could not resize this picture.')), keepClear ? 'image/png' : 'image/jpeg', 0.88))
     return hostImage(blob)
   } finally { bitmap.close() }
 }
