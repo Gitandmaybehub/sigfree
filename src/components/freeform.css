@@ -1,13 +1,34 @@
-.freeform { border: 1px solid var(--line, #d8dddd); border-radius: 8px; overflow: hidden; }
-.freeform-toolbar, .freeform-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; background: var(--paper, #f5f7f7); }
-.freeform-toolbar button, .freeform-picture button, .freeform-toolbar select { min-height: 34px; border: 1px solid #cdd5d3; border-radius: 4px; padding: 5px 9px; background: #fff; color: #17221f; font: inherit; font-size: 12px; }
-.freeform-toolbar button:hover, .freeform-picture button:hover { border-color: #287564; background: #edf7f3; }
-.freeform-toolbar label, .freeform-picture label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #42514b; }
-.freeform-toolbar input[type=color] { width: 32px; height: 32px; padding: 2px; border: 1px solid #cdd5d3; background: #fff; }
-.freeform-document { min-height: 200px; padding: 20px; overflow: auto; background: #fff; color: #111; font: 13px Arial, sans-serif; line-height: 1.5; }
-.freeform-document:focus { outline: 2px solid #287564; outline-offset: -2px; }
+/* Edit freely: the app's dark toolbar around white paper. The paper is the email, so the app's own type stops inside it. */
+.freeform { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.freeform-toolbar, .freeform-picture, .freeform-notice { flex: none; }
+.freeform-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--line); }
+.freeform-group { display: flex; align-items: center; gap: 2px; }
+.freeform-tool { color: var(--text); font-size: 1.07em; }
+.freeform-tool b, .freeform-tool i, .freeform-tool u { line-height: 1; }
+.freeform-font { width: 172px; }
+.freeform-size { width: 96px; }
+.freeform-color { width: 34px; height: 34px; }
+
+.freeform-document {
+  flex: 0 1 auto; min-height: 160px; padding: 24px; overflow: auto; outline: none;
+  background: var(--paper, #fff); color: #111;
+  font: 400 13px/1.5 Arial, Helvetica, sans-serif; letter-spacing: normal; font-feature-settings: normal; -webkit-font-smoothing: auto; text-align: left;
+}
+.freeform-document, .freeform-document * { box-sizing: content-box; }
+.freeform-document:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 .freeform-document img { cursor: grab; }
-.freeform-note { margin: 0; padding: 10px 12px; color: #52605b; font-size: 12px; background: #f5f7f7; }
-.freeform-picture { border-top: 1px solid #d8dddd; }
-.freeform-picture output { min-width: 42px; font-size: 12px; }
-@media (max-width: 600px) { .freeform-document { padding: 12px; } .freeform-toolbar { gap: 6px; } }
+
+.freeform-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.freeform-width { display: flex; flex: 1 1 220px; align-items: center; gap: 12px; color: var(--muted); font-size: .93em; white-space: nowrap; }
+.freeform-width input { flex: 1; min-width: 80px; height: 28px; accent-color: var(--accent); }
+.freeform-picture output { min-width: 48px; color: var(--text); font-variant-numeric: tabular-nums; }
+.freeform-notice { padding: 10px 14px; border-top: 1px solid var(--line); color: color-mix(in srgb, var(--warn) 80%, var(--text)); font-size: .93em; }
+
+@media (max-width: 1099.98px) { .freeform-document { max-height: max(240px, calc(100dvh - 300px)); } }
+@media (max-width: 640px) {
+  /* 16px keeps iPhone from zooming in. Text in the signature keeps its own sizes. */
+  .freeform-document { max-height: 60vh; padding: 16px; font-size: 16px; }
+  .freeform-tool.btn-small.btn-icon { width: 40px; min-height: 40px; }
+  .freeform-font { flex: 1 1 150px; width: auto; }
+  .freeform select { font-size: 16px; }
+}

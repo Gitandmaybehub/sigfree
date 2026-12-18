@@ -3,6 +3,8 @@ import { normalizeImageUrl, normalizeUrl } from './validation'
 const tags = new Set('table tbody thead tfoot tr td th colgroup col caption div p span b strong i em u s strike sub sup a img br hr ul ol li blockquote font'.split(' '))
 const discard = new Set('script style iframe object embed svg math form input textarea button select option video audio source link meta base template canvas noscript frame frameset'.split(' '))
 const styles = new Set('color background background-color font-family font-size font-weight font-style text-decoration text-align vertical-align line-height letter-spacing width height min-width max-width min-height max-height padding padding-top padding-right padding-bottom padding-left margin margin-top margin-right margin-bottom margin-left border border-top border-right border-bottom border-left border-width border-style border-color border-radius border-collapse border-spacing table-layout display float white-space word-wrap overflow-wrap'.split(' '))
+// CSSOM gives each corner and each part of an underline separately. Preserve those safe values.
+for (const name of ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius', 'text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness', 'text-transform']) styles.add(name)
 for (const side of ['top', 'right', 'bottom', 'left']) for (const part of ['width', 'style', 'color']) styles.add(`border-${side}-${part}`)
 const fontSizes = ['10px', '13px', '16px', '18px', '24px', '32px', '48px']
 

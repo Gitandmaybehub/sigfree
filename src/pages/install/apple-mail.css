@@ -1,0 +1,53 @@
+/* Apple Mail panel. Rows lay out by the width of this block, so it fits any panel, column or window. */
+.mail { container: mail / inline-size; display: grid; gap: 16px; min-width: 0; }
+.mail-loading { display: flex; align-items: center; min-height: 58px; color: var(--muted); }
+.mail-loading .icon { animation: spin 900ms linear infinite; }
+
+.mail-steps { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 2px; }
+
+/* One row per signature: name and state, then where it goes and its button. */
+.mail-list { display: grid; }
+.mail-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px; min-height: 58px; padding: 10px 0; }
+.mail-row + .mail-row { border-top: 1px solid var(--line); }
+.mail-info { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; min-width: 0; }
+.mail-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.mail-info .status { white-space: nowrap; }
+.mail-wait { display: block; width: 1px; height: 20px; }
+.mail-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.mail-target { width: 260px; min-width: 0; }
+.mail-target select { text-overflow: ellipsis; }
+.mail-target-text { min-width: 0; color: var(--muted); font-size: .93em; overflow-wrap: anywhere; text-align: right; }
+/* Wide enough for the busy spinner too, so nothing moves while it works. Scales with the text size setting. */
+.mail-button { flex: none; min-width: 9.4em; }
+/* Buttons inside a notice keep their own colors (the shared notice tints every icon in it). */
+.mail .notice .btn .icon { margin-top: 0; color: currentColor; }
+.mail-all { display: flex; justify-content: flex-end; }
+.mail-all .btn { min-width: 9.4em; }
+
+/* Which signature each Mail account uses. */
+.mail-accounts { display: grid; padding-top: 4px; }
+.mail-accounts h3 { padding-bottom: 4px; }
+.mail-account { display: grid; grid-template-columns: minmax(0, 1fr) 260px; align-items: center; gap: 8px 16px; min-height: 54px; padding: 8px 0; }
+.mail-account + .mail-account { border-top: 1px solid var(--line); }
+.mail-email { min-width: 0; overflow-wrap: anywhere; }
+.mail-pick { min-width: 0; }
+.mail-pick select { text-overflow: ellipsis; }
+/* The menu arrow turns into a spinner while the account change is saved. */
+.mail-pick[aria-busy="true"] .icon { top: calc(50% - 7px); transform: none; transform-origin: center; animation: spin 900ms linear infinite; }
+
+/* Narrow: the controls go under the name and fill the width. */
+@container mail (max-width: 600px) {
+  .mail-row { grid-template-columns: minmax(0, 1fr); }
+  .mail-controls { justify-content: stretch; flex-wrap: wrap; }
+  .mail-target { flex: 1 1 220px; width: auto; }
+  .mail-target-text { flex: 1 1 100%; text-align: left; }
+  .mail-button { flex: 1 1 auto; }
+  .mail-all > .btn { flex: 1; }
+  .mail-account { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phones: bigger targets, and 16px text so iPhone does not zoom into a menu. */
+@media (max-width: 640px) {
+  .mail .btn, .mail .select select { min-height: 44px; }
+  .mail .select select { font-size: 16px; }
+}
