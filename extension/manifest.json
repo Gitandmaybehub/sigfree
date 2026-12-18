@@ -1,16 +1,54 @@
 {
   "manifest_version": 3,
-  "name": "SigFree for iCloud Mail",
-  "description": "Adds your SigFree signature, with pictures and links, to new emails on iCloud.com.",
-  "version": "1.0.0",
+  "name": "SigFree",
+  "description": "Adds your SigFree email signature to new emails in Gmail, Outlook and iCloud Mail.",
+  "version": "2.0.0",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "SigFree",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
   "permissions": ["storage"],
-  "host_permissions": ["http://127.0.0.1:8793/*"],
+  "host_permissions": [
+    "http://127.0.0.1:8793/*",
+    "https://mail.google.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.cloud.microsoft/*",
+    "https://www.icloud.com/*",
+    "https://*.icloud.com/*"
+  ],
   "background": { "service_worker": "background.js" },
-  "content_scripts": [{
-    "matches": ["https://www.icloud.com/*", "https://*.icloud.com/*"],
-    "js": ["content.js"],
-    "all_frames": true,
-    "match_origin_as_fallback": true,
-    "run_at": "document_idle"
-  }]
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.cloud.microsoft/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.icloud.com/*", "https://*.icloud.com/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_idle"
+    }
+  ]
 }

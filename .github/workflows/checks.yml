@@ -1,0 +1,42 @@
+# Runs this project's own checks on every pull request and every push to main,
+# so a broken change shows up red on GitHub before it ships.
+# Free: standard Linux runners cost nothing on a public repo.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      # Match the Node the Mac runs.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Check signature layouts and exports
+        run: node scripts/render.test.mjs

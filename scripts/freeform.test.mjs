@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
-import { chromium } from 'playwright'
+import { launchBrowser } from './playwright-path.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII='
 const initial = `<div><p>Alpha Beta</p><p>Move here</p><img src="${pixel}" width="80" alt="Profile"></div>`
+// Start the browser first: if no Playwright copy can start one, nothing else is left running.
+const { browser } = await launchBrowser('chromium')
 const server = await createServer({ root, configFile: false, plugins: [react(), {
   name: 'freeform-test-page',
   configureServer(vite) {
@@ -24,7 +26,6 @@ const server = await createServer({ root, configFile: false, plugins: [react(), 
     })
   },
 }], server: { host: '127.0.0.1', port: 0 } })
-const browser = await chromium.launch({ headless: true })
 try {
   await server.listen()
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 } })
@@ -43,7 +44,7 @@ try {
   await editor.locator('p').first().evaluate(node => { const range = document.createRange(); range.selectNodeContents(node); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })) })
   await page.getByRole('button', { name: 'Bold', exact: true }).click()
   await page.getByLabel('Selection text size').selectOption('20')
-  await page.getByLabel('Selection font').selectOption({ label: 'Georgia (serif)' })
+  await page.getByLabel('Selection font').selectOption({ label: 'Georgia' })
   assert.ok(/font-weight: bold|<b>/.test(await page.evaluate(() => window.lastHtml)))
   assert.ok((await page.evaluate(() => window.lastHtml)).includes('font-size: 20px'))
   assert.ok((await page.evaluate(() => window.lastHtml)).includes('Georgia'))
@@ -64,6 +65,5 @@ try {
   assert.ok(!/script|onclick|onerror|javascript/.test(await editor.innerHTML()))
   assert.equal(await page.evaluate(() => window.bad), undefined)
   assert.deepEqual(errors, [])
-  await page.screenshot({ path: `${root}.tmp/freeform-editor.png`, fullPage: true })
   console.log('PASS: sanitized paste, styles, text export, caret persistence, text formatting, image resizing, and image relocation')
 } finally { await browser.close(); await server.close() }

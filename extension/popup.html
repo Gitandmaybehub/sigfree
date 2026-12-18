@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SigFree</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" width="28" height="28" alt="">
+    <div>
+      <h1>SigFree</h1>
+      <p id="status" class="status">&nbsp;</p>
+    </div>
+  </header>
+  <ul class="sites">
+    <li><span>Gmail</span><span class="switch" data-site="gmail" role="switch" aria-checked="false" aria-label="Gmail" aria-readonly="true"></span></li>
+    <li><span>Outlook</span><span class="switch" data-site="outlook" role="switch" aria-checked="false" aria-label="Outlook" aria-readonly="true"></span></li>
+    <li><span>iCloud</span><span class="switch" data-site="icloud" role="switch" aria-checked="false" aria-label="iCloud" aria-readonly="true"></span></li>
+  </ul>
+  <button id="open" type="button">Open SigFree</button>
+  <script src="popup.js"></script>
+</body>
+</html>
