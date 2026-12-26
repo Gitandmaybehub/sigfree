@@ -204,6 +204,17 @@ try {
     assert.equal((await api('/api/images', { method: 'POST', body })).status, 400)
   }
 
+  // A HEIC photo shrinks to the Settings size. A banner asks for more, because it is as wide as the signature.
+  const heicFile = join(root, 'wide.heic')
+  await writeFile(join(root, 'wide.png'), png(1500, 300))
+  execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', join(root, 'wide.png'), '--out', heicFile], { stdio: 'ignore' })
+  const heic = await readFile(heicFile)
+  const shrunk = (await api('/api/images', { method: 'POST', body: heic })).data
+  const banner = (await api('/api/images?max=1040', { method: 'POST', body: heic })).data
+  assert.deepEqual([shrunk.width, shrunk.height], [640, 128])
+  assert.deepEqual([banner.width, banner.height], [1040, 208])
+  assert.equal((await api('/api/images?max=99999', { method: 'POST', body: heic })).status, 400)
+
   // jsdelivr down: falls back to the raw GitHub link.
   fake.jsdelivrDown = true
   const second = await api('/api/images', { method: 'POST', body: png(5, 5) })

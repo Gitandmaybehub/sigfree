@@ -140,7 +140,7 @@ export function dateFromName(name: string): string {
 /** Plain words for a backup file that cannot be read. */
 export function backupError(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
-  return /^This /.test(message) ? message : 'This file is not a SigFree backup.'
+  return /^(This|A signature in this backup) /.test(message) ? message : 'This file is not a SigFree backup.'
 }
 
 const OPEN_KEY = 'sigfree.settings-open.v1'

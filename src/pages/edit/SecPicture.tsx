@@ -11,7 +11,7 @@ const hasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer?.type
  * One picture of the signature. Empty, it is a drop zone with Choose picture and Paste link.
  * Filled, it shows the picture small with its real size. Drop a file on it, or paste one while it has focus.
  */
-export default function SecPicture({ label, value, onChange, fallback = '', onReset, part, keywords, hint, wide }: {
+export default function SecPicture({ label, value, onChange, fallback = '', onReset, part, keywords, hint, wide, shownWidth }: {
   /** Names the picture for screen readers and Find, like "Photo". */
   label: string
   value: string
@@ -24,6 +24,8 @@ export default function SecPicture({ label, value, onChange, fallback = '', onRe
   hint?: string
   /** Wide pictures (the banner) get a wider preview. */
   wide?: boolean
+  /** How wide the signature shows it, when that is more than a photo. The upload keeps twice this. */
+  shownWidth?: number
 }) {
   const { uploadPicture, sizes, checks, settings, pictureProblems, fixPictures, notify } = useSigfree()
   const query = useFilter()
@@ -41,7 +43,7 @@ export default function SecPicture({ label, value, onChange, fallback = '', onRe
   const upload = (file: File | null | undefined) => {
     if (!file) return
     setLinkOpen(false)
-    void task.run(async () => { onChange(await uploadPicture(file)) })
+    void task.run(async () => { onChange(await uploadPicture(file, shownWidth)) })
   }
 
   // Paste works while the box or one of its buttons has focus. A paste outside text fields goes to the page, so listen there.
