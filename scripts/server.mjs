@@ -421,8 +421,11 @@ export function createApp(options = {}) {
 
   const sips = args => run('/usr/bin/sips', args, { timeout: 15000 })
 
-  async function upload(req) {
+  async function upload(req, asked) {
     const { maxImagePx, imageHost } = await settings()
+    // A banner asks for more than the Settings size: twice the signature width, at most 1440.
+    const side = asked === null ? maxImagePx : Number(asked)
+    if (!Number.isInteger(side) || side < 160 || side > 1440) throw new Problem(400, 'That picture size is not valid.')
     const place = await storage()
     if (!place.ok) {
       // A lookup error may just be a stale cache; ask once more before saying no.
@@ -436,7 +439,7 @@ export function createApp(options = {}) {
       if (bytes.subarray(4, 8).toString() === 'ftyp' && /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(bytes.subarray(8, 12).toString())) {
         try {
           await writeFile(join(work, 'photo.heic'), bytes)
-          await sips(['-s', 'format', 'jpeg', '-Z', String(maxImagePx), join(work, 'photo.heic'), '--out', join(work, 'photo.jpg')])
+          await sips(['-s', 'format', 'jpeg', '-Z', String(Math.max(maxImagePx, side)), join(work, 'photo.heic'), '--out', join(work, 'photo.jpg')])
           bytes = await readFile(join(work, 'photo.jpg'))
         } catch { throw new Problem(400, 'Could not read this HEIC picture. Export it as JPG and try again.') }
       }
@@ -581,7 +584,7 @@ export function createApp(options = {}) {
       if (path === '/api/images') {
         allow('POST')
         if (Number(req.headers['content-length']) > maxImageBytes) throw new Problem(413, 'Picture is larger than 5 MB.')
-        return reply(200, await upload(req))
+        return reply(200, await upload(req, url.searchParams.get('max')))
       }
       if (path === '/api/webmail-signature') {
         allow('GET', 'PUT')

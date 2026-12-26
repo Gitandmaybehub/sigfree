@@ -66,7 +66,8 @@ export interface Sigfree {
   retryIcons(): void
 
   /* Pictures */
-  uploadPicture(file: File): Promise<string>
+  /** `shownWidth` is for a picture as wide as the signature, so it stays sharp. */
+  uploadPicture(file: File, shownWidth?: number): Promise<string>
   uploads: number
   checks: Record<string, UrlCheck>
   checking: boolean
@@ -468,10 +469,10 @@ export function SigfreeProvider({ children }: { children: ReactNode }) {
 
   /* ---------- Pictures ---------- */
 
-  const uploadPicture = useCallback(async (file: File) => {
+  const uploadPicture = useCallback(async (file: File, shownWidth?: number) => {
     setUploads(count => count + 1)
     try {
-      const hosted = await uploadPhoto(file, serverSettings?.maxImagePx ?? 480)
+      const hosted = await uploadPhoto(file, serverSettings?.maxImagePx ?? 480, shownWidth)
       setSizes(old => ({ ...old, [hosted.url]: { w: hosted.width, h: hosted.height } }))
       setChecks(old => ({ ...old, [hosted.url]: { ok: true, status: 200, type: '', width: hosted.width, height: hosted.height, bytes: hosted.bytes, error: '' } }))
       return hosted.url
