@@ -221,7 +221,7 @@ function BadgeBody({ kit }: { kit: SecKit }) {
 function BannerBody({ kit }: { kit: SecKit }) {
   const { data, dd, st, range, patchGroup, groupText } = kit
   return <>
-    <SecPicture label="Banner" wide value={data.banner.imageUrl} onChange={imageUrl => patchGroup('banner', { imageUrl })} fallback={dd.banner.imageUrl}
+    <SecPicture label="Banner" wide shownWidth={kit.style.signatureWidth} value={data.banner.imageUrl} onChange={imageUrl => patchGroup('banner', { imageUrl })} fallback={dd.banner.imageUrl}
       onReset={() => patchGroup('banner', { imageUrl: dd.banner.imageUrl })} part="banner" keywords="picture wide image ad promo upload" />
     <TextField label="Banner link" {...groupText('banner', 'linkUrl')} type="url" placeholder="yoursite.com" error={linkError(data.banner.linkUrl)} keywords="banner address web" maxLength={500} />
     <NumberField label="Roundness" {...st('bannerRadius')} {...range('bannerRadius')} keywords="banner corners round" />

@@ -28,10 +28,10 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
   const range = useRef<Range | null>(null)
   const emitted = useRef<string | null>(null)
   const dragged = useRef<HTMLImageElement | null>(null)
+  const draggedText = useRef<Range | null>(null)
   const picture = useRef<HTMLImageElement | null>(null)
   const [selected, setSelected] = useState(false)
   const [width, setWidth] = useState(80)
-  const [size, setSize] = useState(13)
   const [color, setColor] = useState('#111111')
   const typingSize = useRef(13)
   const [notice, setNotice] = useState('')
@@ -78,7 +78,6 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
   }
   function textSize(value: number) {
     typingSize.current = value
-    setSize(value)
     restore()
     document.execCommand('styleWithCSS', false, 'false')
     document.execCommand('fontSize', false, '7')
@@ -103,13 +102,34 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
     const position = document.caretRangeFromPoint?.(event.clientX, event.clientY)
     if (position && editor.current?.contains(position.startContainer)) range.current = position
     const image = dragged.current
+    const text = draggedText.current
     dragged.current = null
+    draggedText.current = null
     if (image && editor.current?.contains(image) && range.current) {
       restore()
       range.current.insertNode(image)
       range.current.setStartAfter(image); range.current.collapse(true)
       publish()
+    } else if (text && !event.altKey && !event.dataTransfer.files.length) {
+      // Text dragged from inside the editor moves. Option keeps the original, as in other Mac apps.
+      if (!position || !editor.current?.contains(position.startContainer) || text.isPointInRange(position.startContainer, position.startOffset)) return
+      range.current = text
+      restore()
+      document.execCommand('delete')
+      range.current = position
+      insert(event)
     } else insert(event)
+  }
+  function dragStart(event: DragEvent<HTMLDivElement>) {
+    if (event.target instanceof HTMLImageElement) {
+      dragged.current = event.target
+      event.dataTransfer.setData('text/html', sanitizeSignatureHtml(event.target.outerHTML))
+      event.dataTransfer.effectAllowed = 'move'
+      return
+    }
+    const selection = window.getSelection()
+    const text = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null
+    if (text && editor.current?.contains(text.commonAncestorContainer) && text.intersectsNode(event.target as Node)) draggedText.current = text.cloneRange()
   }
   function resize(value: number) {
     const image = picture.current
@@ -134,15 +154,17 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
       <div className="freeform-group">
         {STYLES.map(style => <Tool key={style.name} label={style.label} onClick={() => command(style.name)}>{style.mark}</Tool>)}
       </div>
+      {/* Both menus go back to their name after each pick. A menu sends nothing when its current choice is picked again. */}
       <span className="select freeform-font">
-        <select aria-label="Selection font" title="Font" defaultValue="" onChange={e => command('fontName', e.target.value)}>
+        <select aria-label="Selection font" title="Font" value="" onChange={e => command('fontName', e.target.value)}>
           <option value="" disabled>Font</option>
           {FONTS.map(font => <option key={font.stack} value={font.stack}>{font.label}</option>)}
         </select>
         <Icon name="chevronDown" size={14} />
       </span>
       <span className="select freeform-size">
-        <select aria-label="Selection text size" title="Text size" value={size} onChange={e => textSize(Number(e.target.value))}>
+        <select aria-label="Selection text size" title="Text size" value="" onChange={e => textSize(Number(e.target.value))}>
+          <option value="" disabled>Size</option>
           {SIZES.map(value => <option key={value} value={value}>{value}px</option>)}
         </select>
         <Icon name="chevronDown" size={14} />
@@ -154,9 +176,7 @@ export default function FreeformEditor({ html, onChange }: { html: string; onCha
         {ALIGN.map(align => <Tool key={align.name} label={align.label} onClick={() => command(align.name)}>{align.icon}</Tool>)}
       </div>
     </div>
-    <div ref={editor} className="freeform-document" contentEditable suppressContentEditableWarning role="textbox" aria-label="Freeform signature editor" aria-multiline="true" spellCheck onInput={publish} onKeyUp={remember} onMouseUp={remember} onBlur={remember} onPaste={insert} onDrop={drop} onDragOver={e => e.preventDefault()} onDragEnd={() => { dragged.current = null }} onDragStart={e => {
-      if (e.target instanceof HTMLImageElement) { dragged.current = e.target; e.dataTransfer.setData('text/html', sanitizeSignatureHtml(e.target.outerHTML)); e.dataTransfer.effectAllowed = 'move' }
-    }} onClick={e => {
+    <div ref={editor} className="freeform-document" contentEditable suppressContentEditableWarning role="textbox" aria-label="Freeform signature editor" aria-multiline="true" spellCheck onInput={publish} onKeyUp={remember} onMouseUp={remember} onBlur={remember} onPaste={insert} onDrop={drop} onDragOver={e => e.preventDefault()} onDragEnd={() => { dragged.current = null; draggedText.current = null }} onDragStart={dragStart} onClick={e => {
       if ((e.target as HTMLElement).closest('a')) e.preventDefault()
       const image = e.target instanceof HTMLImageElement ? e.target : null
       picture.current = image

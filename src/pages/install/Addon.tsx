@@ -149,7 +149,7 @@ export default function Addon({ profile }: { profile: Profile }) {
       {profiles.length > 1 ? <>
         <Select label="Default signature" value={fallback} options={choices}
           onChange={defaultProfile => change(() => ({ defaultProfile }))} />
-        <Rules rules={shown.rules} profiles={profiles} fallback={fallback || workspace.active} onSave={rules => change(() => ({ rules }))} />
+        <Rules rules={shown.rules} profiles={profiles} signatures={saved?.signatures ?? {}} fallback={fallback || workspace.active} onSave={rules => change(() => ({ rules }))} />
       </> : null}
     </> : <Waiting />}
   </div>
@@ -164,13 +164,14 @@ const normal = (address: string) => address.trim().toLowerCase()
  * Which signature each From address gets. A good row is saved when you leave the address field or pick a signature.
  * A row with a mistake stays here with its message, and is not saved, until it is fixed or removed.
  * Its last good address keeps working in the add-on meanwhile.
+ * An address can still use a deleted signature, because the add-on keeps its own copy. That row names it.
  */
-function Rules({ rules, profiles, fallback, onSave }: { rules: WebmailRule[]; profiles: Profile[]; fallback: string; onSave: (rules: WebmailRule[]) => void }) {
+export function Rules({ rules, profiles, signatures, fallback, onSave }: { rules: WebmailRule[]; profiles: Profile[]; signatures: Webmail['signatures']; fallback: string; onSave: (rules: WebmailRule[]) => void }) {
   const titleId = useId()
   const known = (id: string) => profiles.some(item => item.id === id)
   // Until you change something, the rows follow what is saved. After that, your own rows lead.
   const [drafts, setDrafts] = useState<Draft[] | null>(null)
-  const rows: Draft[] = drafts ?? rules.map((rule, index) => ({ key: index, address: rule.address, profile: known(rule.profile) ? rule.profile : fallback, error: '', saved: rule.address }))
+  const rows: Draft[] = drafts ?? rules.map((rule, index) => ({ key: index, address: rule.address, profile: rule.profile, error: '', saved: rule.address }))
   const nextKey = useRef(1000)
   const focusKey = useRef(-1)
   const field = (key: number) => (element: HTMLInputElement | null) => {
@@ -234,6 +235,7 @@ function Rules({ rules, profiles, fallback, onSave }: { rules: WebmailRule[]; pr
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(rows, row.key) } }} />
           <span className="select"><select aria-label={`Signature for ${name}`} value={row.profile} onChange={e => commit(edit(row.key, { profile: e.target.value }), row.key)}>
             {profiles.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {known(row.profile) ? null : <option value={row.profile}>{signatures[row.profile]?.label || 'Removed signature'}</option>}
           </select><Icon name="chevronDown" size={14} /></span>
           <IconButton icon="trash2" label={`Remove ${name}`} onClick={() => commit(rows.filter(item => item.key !== row.key))} />
         </div>

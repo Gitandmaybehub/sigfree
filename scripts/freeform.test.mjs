@@ -48,6 +48,31 @@ try {
   assert.ok(/font-weight: bold|<b>/.test(await page.evaluate(() => window.lastHtml)))
   assert.ok((await page.evaluate(() => window.lastHtml)).includes('font-size: 20px'))
   assert.ok((await page.evaluate(() => window.lastHtml)).includes('Georgia'))
+  // The same size and font again, on other text. Each pick has to work.
+  await editor.locator('p').nth(1).evaluate(node => { const range = document.createRange(); range.selectNodeContents(node); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })) })
+  assert.equal(await page.getByLabel('Selection text size').inputValue(), '')
+  assert.equal(await page.getByLabel('Selection font').inputValue(), '')
+  await page.getByLabel('Selection text size').selectOption('20')
+  await page.getByLabel('Selection font').selectOption({ label: 'Georgia' })
+  const again = await editor.locator('p').nth(1).evaluate(node => { const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); const style = getComputedStyle(walker.nextNode().parentElement); return [style.fontSize, style.fontFamily] })
+  assert.equal(again[0], '20px'); assert.match(again[1], /Georgia/)
+  // Selected text dragged to a new spot moves there. It must not leave a second copy behind.
+  const spots = await editor.evaluate(node => {
+    const find = word => { const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const at = walker.currentNode.data.indexOf(word); if (at >= 0) return [walker.currentNode, at] } }
+    const [from, start] = find('Beta'), [to, begin] = find('here')
+    const word = document.createRange(); word.setStart(from, start); word.setEnd(from, start + 4)
+    const target = document.createRange(); target.setStart(to, begin); target.setEnd(to, begin + 4)
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(word)
+    const a = word.getBoundingClientRect(), b = target.getBoundingClientRect()
+    return { from: [a.left + a.width / 2, a.top + a.height / 2], to: [b.right - 1, b.top + b.height / 2] }
+  })
+  await page.mouse.move(...spots.from); await page.mouse.down()
+  // On a Mac, text is dragged only after a short press. Moving sooner starts a new selection.
+  await page.waitForTimeout(300)
+  await page.mouse.move(spots.from[0] + 12, spots.from[1] + 6, { steps: 4 }); await page.mouse.move(...spots.to, { steps: 8 }); await page.mouse.up()
+  assert.equal((await editor.textContent()).split('Beta').length - 1, 1, 'dragged text is there once')
+  assert.match(await editor.locator('p').nth(1).textContent(), /Move here\s*Beta/)
+  assert.ok(!(await editor.locator('p').first().textContent()).includes('Beta'))
   await editor.locator('img').click()
   await page.getByLabel('Picture width', { exact: true }).fill('140')
   await page.getByLabel('Picture width', { exact: true }).dispatchEvent('input')
@@ -65,5 +90,5 @@ try {
   assert.ok(!/script|onclick|onerror|javascript/.test(await editor.innerHTML()))
   assert.equal(await page.evaluate(() => window.bad), undefined)
   assert.deepEqual(errors, [])
-  console.log('PASS: sanitized paste, styles, text export, caret persistence, text formatting, image resizing, and image relocation')
+  console.log('PASS: sanitized paste, styles, text export, caret persistence, text formatting, image resizing, and moving images and text')
 } finally { await browser.close(); await server.close() }

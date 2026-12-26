@@ -17,7 +17,7 @@ First install: in Chrome, open `chrome://extensions`, turn on Developer mode, ch
 
 ## Pictures and backups
 
-Pictures are hosted in your own **public** GitHub repository, so every mail app can load them. In **Settings > Picture storage**, sign in with the GitHub CLI (`gh auth login`) and SigFree sets up `<your-login>/sigfree-pictures` for you, or names another repository you own. Uploaded pictures are **public**, so never upload private images. File names come from the picture's contents, so a sent signature never breaks. JPG, PNG and WebP are resized, GIFs keep their animation, and macOS converts HEIC (`/usr/bin/sips`).
+Pictures are hosted in your own **public** GitHub repository, so every mail app can load them. In **Settings > Picture storage**, sign in with the GitHub CLI (`gh auth login`) and SigFree sets up `<your-login>/sigfree-pictures` for you, or names another repository you own. Uploaded pictures are **public**, so never upload private images. File names come from the picture's contents, so a sent signature never breaks. JPG, PNG, WebP and HEIC are resized (a banner keeps twice the signature width), GIFs keep their animation, and macOS converts HEIC (`/usr/bin/sips`).
 
 Your signatures stay in your browser. With Mac backups on, SigFree also saves a copy and a daily backup in the git-ignored `.local` folder. Settings can export every signature to a file, import an older single-signature file as a new profile, or restore a daily copy. Never commit backup files or `.local/`.
 
@@ -36,6 +36,7 @@ Then open http://127.0.0.1:8793. Set `PORT` to use another port. The server list
 ```sh
 npm run lint -- src scripts extension
 node scripts/render.test.mjs
+node scripts/screens.test.mjs
 node scripts/freeform.test.mjs
 node scripts/server.test.mjs
 node scripts/mail-install.test.mjs

@@ -97,7 +97,8 @@ export const api = {
   setupStorage: () => call<StorageStatus>('/api/storage/setup', { method: 'POST', timeout: 60000 }),
 
   /** Sends picture bytes. The server checks them, saves them in picture storage and returns a public link. */
-  uploadImage: (image: Blob) => call<HostedImage>('/api/images', { method: 'POST', body: image, timeout: 120000 }),
+  /** `maxPx` is for a HEIC banner, which the server resizes. It only raises the size from Settings. */
+  uploadImage: (image: Blob, maxPx = 0) => call<HostedImage>(maxPx ? `/api/images?max=${maxPx}` : '/api/images', { method: 'POST', body: image, timeout: 120000 }),
   checkUrls: async (urls: string[]) => (await call<{ results: Record<string, UrlCheck> }>('/api/check-urls', json('POST', { urls }, 60000))).results,
   repairUrls: async (urls: string[]) => (await call<{ map: Record<string, string> }>('/api/repair-urls', json('POST', { urls }, 90000))).map,
 

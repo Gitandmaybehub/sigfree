@@ -27,7 +27,9 @@ export function Logo() {
   return <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#131416" /><path d={LOGO_PATH} fill="none" stroke="#52a2c4" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 }
 
-const editable = (target: EventTarget | null) => target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'))
+/** Places with typed text to undo. Sliders, color pickers and menus have none of their own. */
+const TYPING = 'input:not([type="range"], [type="color"], [type="checkbox"], [type="radio"], [type="button"], [type="file"]), textarea, [contenteditable="true"], [contenteditable=""]'
+const within = (target: EventTarget | null, places: string) => target instanceof HTMLElement && Boolean(target.closest(places))
 
 function Shell() {
   const { route, toasts, dismiss, confirmState, offline, undo, redo } = useSigfree()
@@ -35,14 +37,16 @@ function Shell() {
   // Command Z and Command Shift Z, except while typing, where the field's own undo works.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || editable(event.target)) return
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || within(event.target, TYPING)) return
+      // Undo only covers signatures. After a slider, color or menu on another page it would change one out of sight.
+      if (route.page !== 'edit' && within(event.target, 'input, select')) return
       const key = event.key.toLowerCase()
       if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo() }
       else if ((key === 'z' && event.shiftKey) || key === 'y') { event.preventDefault(); redo() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [undo, redo])
+  }, [undo, redo, route.page])
   useEffect(() => { if (!route.section) window.scrollTo({ top: 0 }) }, [route.page, route.section])
 
   return <div className="app">
