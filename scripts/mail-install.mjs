@@ -355,6 +355,7 @@ async function install({ dirs, dataDir, signatures, assign, restart, sys }) {
 
   const writeFiles = async items => {
     for (const item of items) {
+      if (typeof item.id !== 'string' || !/^[\w-]+$/.test(item.id)) throw new Error('That Mail signature ID is not valid.')
       const content = signatureFile(item.html)
       await lockedWrite(join(dirs.local, `${item.id}.mailsignature`), content)
       if (icloud) await lockedWrite(join(icloud, `${item.id}.mailsignature`), content)

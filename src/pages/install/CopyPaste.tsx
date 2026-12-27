@@ -1,6 +1,5 @@
 /* Copy and paste, for mail apps the add-on cannot reach. One button copies the signature the way that app takes it,
-   then a few steps say where to paste. Steps checked on the apps' own help pages, November 2026
-   (docs/research/mail-clients-2026-11.md). */
+   then a few steps say where to paste. Steps checked against each mail app's official help pages. */
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useSigfree } from '../../state/store'

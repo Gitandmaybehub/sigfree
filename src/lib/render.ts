@@ -5,8 +5,8 @@ import type { IconUrls } from './icons'
 import { normalizeData, normalizeImageUrl, normalizeStyle, normalizeUrl, parseFieldOrder } from './validation'
 
 /**
- * Builds the signature as HTML that survives every mail app. The rules, each one learned
- * from a mail app that breaks without it (docs/research/mail-clients-2026-11.md):
+ * Builds the signature as HTML that survives every mail app. Each rule prevents a specific
+ * mail client breakage:
  * - tables only, styles written on each cell, no style block and no classes
  * - every text cell carries its own font, size, line height in pixels and color
  * - every picture carries a whole-number width and height

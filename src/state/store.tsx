@@ -136,9 +136,8 @@ const readRoute = (): Route => {
 }
 
 const today = () => new Date().toLocaleDateString('en-CA')
-/** Links the Mac can point at the same picture in new storage: content-named uploads, and the fixed
- *  starter links from the old storage (OLD_STARTER_PICTURES in scripts/server.mjs). */
-const UPLOAD_NAME = /\/uploads\/[0-9a-f]{64}\.(?:png|jpg|gif)(?:[?#].*)?$|\/Gitandmaybehub\/sigfree-assets(?:\/main|@main)\/(?:logo|photo)(?:-\d+)?\.(?:png|jpg)(?:[?#].*)?$/
+/** Links the Mac can point at the same picture in new storage: content-named uploads. */
+const UPLOAD_NAME = /\/uploads\/[0-9a-f]{64}\.(?:png|jpg|gif)(?:[?#].*)?$/
 
 export function SigfreeProvider({ children }: { children: ReactNode }) {
   const [boot] = useState(loadWorkspace)
