@@ -176,14 +176,11 @@ export function saveSizes(sizes: ImageSizes): void {
   try { localStorage.setItem(KEY.sizes, JSON.stringify(sizes)) } catch { /* Sizes are read again when needed. */ }
 }
 
-// Pictures the first version saved in a GitHub repo that no longer exists. Those icons are drawn again.
-const DEAD_HOSTS = ['/sigfree-assets/', '/sigfree-assets@']
-
 export function normalizeIconUrls(raw: unknown): IconUrls {
   const urls: IconUrls = {}
   if (!isObject(raw)) return urls
   for (const [key, url] of Object.entries(raw)) {
-    if (typeof url === 'string' && url.startsWith('https://') && !DEAD_HOSTS.some(dead => url.includes(dead))) urls[key] = url
+    if (typeof url === 'string' && url.startsWith('https://')) urls[key] = url
   }
   return urls
 }

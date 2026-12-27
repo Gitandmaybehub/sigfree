@@ -209,6 +209,16 @@ try {
     assert.equal((await readPlist(join(t.dirs.local, 'AllSignatures.plist'), [])).length, 1)
   }
 
+  // A malformed signature ID from managed state or plist cannot escape the Mail signatures directory.
+  {
+    const t = await setup()
+    await mkdir(t.dataDir)
+    await writeFile(join(t.dataDir, 'mail-signatures.json'), JSON.stringify({ work: '../escape' }))
+    await assert.rejects(installMail({ ...t, sys: fakeMail(), signatures: [
+      { profile: 'work', name: 'Work', html: '<b>x</b>' },
+    ] }), /signature ID is not valid/)
+  }
+
   // Missing folder and access denied.
   {
     const t = await setup()
