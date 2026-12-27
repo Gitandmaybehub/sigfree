@@ -103,7 +103,7 @@ export function imageSize(bytes) {
 const blocked = new BlockList()
 for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
   ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) blocked.addSubnet(net, bits, 'ipv4')
-for (const [net, bits] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) blocked.addSubnet(net, bits, 'ipv6')
+for (const [net, bits] of [['::', 128], ['::1', 128], ['64:ff9b:1::', 48], ['2001:0000::', 32], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) blocked.addSubnet(net, bits, 'ipv6')
 
 /** The eight 16-bit groups of a valid IPv6 address (a dotted IPv4 tail and a %zone are allowed). */
 function ipv6Groups(address) {
@@ -146,6 +146,7 @@ export async function checkUrl(raw) {
   let url
   try { url = new URL(raw) } catch { return { ...emptyCheck, error: 'This is not a web link.' } }
   if (url.protocol !== 'https:') return { ...emptyCheck, error: 'Only https links work in email apps.' }
+  if (url.username || url.password) return { ...emptyCheck, error: 'Picture links cannot include a username or password.' }
   const host = url.hostname.replace(/^\[|\]$/g, '')
   let addresses
   try { addresses = await lookup(host, { all: true }) } catch { return { ...emptyCheck, error: 'This web address could not be found.' } }
@@ -220,7 +221,8 @@ export function realGitHub() {
       }
     },
     async createRepo(name) {
-      await gh(['repo', 'create', name, '--public', '--description', 'Pictures for my email signature (SigFree)', '--add-readme'])
+      if (!isValidStorageRepo(name)) throw new Error('Invalid storage repository name.')
+      await gh(['repo', 'create', '--public', '--description', 'Pictures for my email signature (SigFree)', '--add-readme', '--', name])
     },
     async fileCommit(name, path) {
       try { await ghJson(['api', `repos/${name}/contents/${path}`]) } catch (error) { if (error.kind === 'notfound') return null; throw error }
@@ -275,26 +277,22 @@ export function fakeGitHub(login = 'tester') {
 // ---------- Settings ----------
 
 const defaultSettings = { storageRepo: '', imageHost: 'jsdelivr', maxImagePx: 480 }
+const UPLOAD_PATH = /\/uploads\/([0-9a-f]{64}\.(?:png|jpg|gif))(?:[?#].*)?$/
+const STORAGE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/
 
-// Before uploads were named by their contents, the first starter signature used fixed links in the old picture
-// storage (Gitandmaybehub/sigfree-assets, gone by November 2026). They map to the same pictures:
-// The logo is verified. The original photo.jpg could not be proven, so never auto-substitute it.
-const OLD_STARTER_PICTURES = {
-  'logo.png': '23dcadb262359c189c69c44361beff89888d72b0f80208fca416840074c9c9f4.png',
-  'logo-1788956271.png': '23dcadb262359c189c69c44361beff89888d72b0f80208fca416840074c9c9f4.png',
+function isValidStorageRepo(value) {
+  if (!STORAGE_REPO.test(value)) return false
+  const [owner, repo] = value.split('/')
+  if (owner === '.' || owner === '..' || owner.startsWith('-')) return false
+  if (repo === '.' || repo === '..' || repo.startsWith('-')) return false
+  return true
 }
-export function oldStarterPicture(url) {
-  const match = /^https:\/\/(?:raw\.githubusercontent\.com\/Gitandmaybehub\/sigfree-assets\/main|cdn\.jsdelivr\.net\/gh\/Gitandmaybehub\/sigfree-assets@main)\/([\w.-]+)(?:[?#].*)?$/.exec(url)
-  return (match && OLD_STARTER_PICTURES[match[1]]) || ''
-}
-/** Links into the old picture storage, which no longer exists. */
-const DEAD_STORAGE = /\/sigfree-assets[/@]/
 
 export function checkSettings(input, current = defaultSettings) {
   if (!isObject(input)) throw new Problem(400, 'Settings are not valid.')
   for (const key of Object.keys(input)) if (!(key in defaultSettings)) throw new Problem(400, `SigFree has no setting called "${key}".`)
   const next = { ...current, ...input }
-  if (typeof next.storageRepo !== 'string' || (next.storageRepo && !/^[\w.-]+\/[\w.-]+$/.test(next.storageRepo))) {
+  if (typeof next.storageRepo !== 'string' || (next.storageRepo && !isValidStorageRepo(next.storageRepo))) {
     throw new Problem(400, 'Write the picture storage as owner/name, for example me/sigfree-pictures.')
   }
   if (!['jsdelivr', 'github'].includes(next.imageHost)) throw new Problem(400, 'Picture links must use jsdelivr or github.')
@@ -483,8 +481,8 @@ export function createApp(options = {}) {
   const linkFor = (repo, sha, path, imageHost) => imageHost === 'jsdelivr'
     ? `https://cdn.jsdelivr.net/gh/${repo}@${sha}/${path}` : `https://raw.githubusercontent.com/${repo}/${sha}/${path}`
 
-  // Pictures are named by their content, so a dead link from old storage can point at the same file
-  // in the new storage. .local/repairs.json can also send one old file name to another file.
+  // Pictures are named by their content, so a link from another storage repo can point at the same file
+  // in the current storage. .local/repairs.json can also send one upload file name to another file.
   async function repairUrls(urls) {
     const place = await storage()
     if (!place.ok) return {}
@@ -492,7 +490,7 @@ export function createApp(options = {}) {
     const manual = await readJson(file('repairs.json'), {})
     const map = {}
     for (const raw of urls) {
-      const own = /\/uploads\/([0-9a-f]{64}\.(?:png|jpg|gif))(?:[?#].*)?$/.exec(raw)?.[1] || oldStarterPicture(raw)
+      const own = UPLOAD_PATH.exec(raw)?.[1]
       if (!own || raw.includes(`/${place.repo}@`) || raw.includes(`/${place.repo}/`)) continue
       const wanted = [own, typeof manual[own] === 'string' ? manual[own] : ''].filter(name => /^[0-9a-f]{64}\.(?:png|jpg|gif)$/.test(name))
       for (const name of wanted) {
@@ -503,15 +501,17 @@ export function createApp(options = {}) {
     return map
   }
 
-  // The add-on copy never keeps a link into the old storage when the new storage has the same picture,
+  // The add-on copy never keeps an upload link from another storage repo when the current storage has the same picture,
   // whichever page or version saves it.
   async function repairWebmailPictures(saved) {
+    const place = await storage()
+    if (!place.ok) return
     const items = Object.values(saved.signatures || {})
     const htmls = [saved.html, ...items.flatMap(item => [item.html, item.outlookHtml || ''])]
-    const dead = [...new Set(htmls.flatMap(html => [...html.matchAll(/<img\b[^>]*?\ssrc="([^"]+)"/gi)].map(found => found[1])))]
-      .filter(url => DEAD_STORAGE.test(url))
-    if (!dead.length) return
-    const map = await repairUrls(dead.slice(0, 40)).catch(() => ({}))
+    const stale = [...new Set(htmls.flatMap(html => [...html.matchAll(/<img\b[^>]*?\ssrc="([^"]+)"/gi)].map(found => found[1])))]
+      .filter(url => UPLOAD_PATH.test(url) && !url.includes(`/${place.repo}@`) && !url.includes(`/${place.repo}/`))
+    if (!stale.length) return
+    const map = await repairUrls(stale.slice(0, 40)).catch(() => ({}))
     if (!Object.keys(map).length) return
     const swap = html => html.replace(/(<img\b[^>]*?\ssrc=")([^"]+)(")/gi, (all, start, url, end) => (map[url] ? start + map[url] + end : all))
     saved.html = swap(saved.html)

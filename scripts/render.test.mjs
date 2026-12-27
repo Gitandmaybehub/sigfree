@@ -2,8 +2,8 @@
 // Run: node scripts/render.test.mjs
 // 1. Input checks: bad links, bad pictures and bad saved styles are refused.
 // 2. Layout math, picture positions, contact lines, hosted icons and the plain text copy.
-// 3. Every layout, with Outlook fonts on and off and preview marks on and off, against the rules in
-//    docs/research/mail-clients-2026-11.md (section 13). Every problem is listed before the test fails.
+// 3. Every layout, with Outlook fonts on and off and preview marks on and off, against email-client
+//    HTML rules. Every problem is listed before the test fails.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -481,7 +481,7 @@ const icons = Object.fromEntries(['instagram', 'facebook', 'google'].flatMap((ke
 // Yelp has no hosted icon yet, so it shows the website icon Google serves. X uses your own icon.
 const everyday = {
   ...lib.WORK_PRESET.build(),
-  signoff: 'Thanks,', phone: '(973) 555-0100', mobile: '(973) 555-0101', address: 'Anytown, USA',
+  signoff: 'Thanks,', phone: '(212) 555-0100', mobile: '(212) 555-0101', address: 'Anytown, USA',
   photoUrl: photo, logoUrl: logo, disclaimer: 'Please do not share this email.',
   socials: { instagram: 'https://www.instagram.com/example', facebook: 'https://www.facebook.com/example', google: 'https://g.page/r/example', yelp: 'https://www.yelp.com/biz/example', x: `icon:${customIcon}|x.com/example` },
 }
