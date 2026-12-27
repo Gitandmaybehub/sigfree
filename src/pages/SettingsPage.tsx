@@ -14,7 +14,7 @@ import './settings/settings.css'
 /** The control Enter in Find moves to: a box, a switch or the chosen option, never a reset arrow or a slider. */
 const FIRST_CONTROL = '.section-body :is(input:not([type="color"], [type="range"]), select, textarea, button:not(.reset, [tabindex="-1"])):not(:disabled)'
 /** Anything you do yourself ends the keep-in-view after a jump. */
-const HIS_MOVES = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
+const USER_MOVES = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
 
 export default function SettingsPage() {
   const { route } = useSigfree()
@@ -56,12 +56,12 @@ export default function SettingsPage() {
     observer.observe(root)
     const stop = () => observer.disconnect()
     const timer = window.setTimeout(stop, 2500)
-    for (const name of HIS_MOVES) window.addEventListener(name, stop, { passive: true })
+    for (const name of USER_MOVES) window.addEventListener(name, stop, { passive: true })
     return () => {
       window.cancelAnimationFrame(frame)
       window.clearTimeout(timer)
       stop()
-      for (const name of HIS_MOVES) window.removeEventListener(name, stop)
+      for (const name of USER_MOVES) window.removeEventListener(name, stop)
     }
   }, [target])
 

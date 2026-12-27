@@ -53,9 +53,10 @@ try {
     assert.equal(isPrivateAddress(address), true, address)
   }
   for (const address of ['8.8.8.8', '140.82.112.3', '2606:4700::1111']) assert.equal(isPrivateAddress(address), false, address)
-  // Home network addresses hidden inside IPv6 ones (mapped, translated, compatible, NAT64, 6to4) and old site-local.
+  // Home network addresses hidden inside IPv6 ones (mapped, translated, compatible, NAT64, RFC 8215, Teredo, 6to4) and old site-local.
   for (const address of ['::ffff:7f00:1', '::ffff:0:7f00:1', '::ffff:0:127.0.0.1', '::127.0.0.1', '::7f00:1', '64:ff9b::7f00:1',
-    '64:ff9b::a00:1', '64:ff9b::192.168.1.1', '2002:7f00:1::1', '2002:c0a8:101::1', 'fec0::1', 'fe80::1%en0']) {
+    '64:ff9b::a00:1', '64:ff9b::192.168.1.1', '64:ff9b:1::1', '64:ff9b:1::7f00:1', '2001:0000:4136:e378:8000:63bf:3fff:fdd2', '2001::1',
+    '2002:7f00:1::1', '2002:c0a8:101::1', 'fec0::1', 'fe80::1%en0']) {
     assert.equal(isPrivateAddress(address), true, address)
   }
   for (const address of ['::ffff:8.8.8.8', '::808:808', '64:ff9b::808:808', '2002:808:808::1', '2001:4860:4860::8888']) {
@@ -63,6 +64,8 @@ try {
   }
   assert.match((await checkUrl('http://example.com/a.png')).error, /https/)
   assert.match((await checkUrl('ftp://example.com/a.png')).error, /https/)
+  assert.match((await checkUrl('https://user:pass@example.com/a.png')).error, /username or password/)
+  assert.match((await checkUrl('https://user@example.com/a.png')).error, /username or password/)
 
   // The GitHub helper, with a stand-in gh on PATH (never the real one). A gh stopped part way, as its
   // time limit does, must count as a failure, not as an answer.
@@ -87,6 +90,8 @@ try {
     process.env.FAKE_GH_MODE = 'stopped'
     await assert.rejects(gh.login(), /GitHub did not answer/, 'a stopped gh is not a login')
     await assert.rejects(gh.createRepo('me/sigfree-pictures'), /GitHub did not answer/, 'a stopped gh did not make the storage')
+    await assert.rejects(gh.createRepo('--template=foo/bar'), /Invalid storage repository name/, 'flag-like repo name refused before spawning gh')
+    await assert.rejects(gh.createRepo('../users'), /Invalid storage repository name/, 'traversal repo name refused before spawning gh')
   } finally {
     process.env.PATH = realPath
     delete process.env.FAKE_GH_MODE
@@ -157,7 +162,10 @@ try {
 
   // Settings.
   assert.deepEqual((await api('/api/settings')).data, { storageRepo: '', imageHost: 'jsdelivr', maxImagePx: 480 })
-  for (const bad of [{ storageRepo: 'no-slash' }, { storageRepo: 'a/b/c' }, { storageRepo: 'a b/c' }, { imageHost: 'imgur' }, { maxImagePx: 100 },
+  for (const bad of [{ storageRepo: 'no-slash' }, { storageRepo: 'a/b/c' }, { storageRepo: 'a b/c' },
+    { storageRepo: '--template=foo/bar' }, { storageRepo: '../users' }, { storageRepo: './users' },
+    { storageRepo: '-owner/repo' }, { storageRepo: 'owner/-repo' }, { storageRepo: 'owner/.' }, { storageRepo: 'owner/..' },
+    { imageHost: 'imgur' }, { maxImagePx: 100 },
     { maxImagePx: 961 }, { maxImagePx: 300.5 }, { maxImagePx: '480' }, { other: 1 }, []]) {
     assert.equal((await api('/api/settings', { method: 'PUT', body: bad })).status, 400, JSON.stringify(bad))
   }
@@ -320,12 +328,12 @@ try {
   assert.equal(probeHits, 0, 'test server was never reached')
   assert.equal((await api('/api/check-urls', { method: 'POST', body: { urls: Array(41).fill('https://a.b') } })).status, 400)
 
-  // Repair links: a dead link from old storage maps to the same picture in the new storage.
+  // Repair links: a link from another storage repo maps to the same picture in the current storage.
   await api('/api/settings', { method: 'PUT', body: { storageRepo: '', imageHost: 'jsdelivr' } })
   const stored = upload.data.url
   const name = /uploads\/([0-9a-f]{64}\.png)$/.exec(stored)[1]
-  const deadLink = `https://raw.githubusercontent.com/Old/sigfree-assets/1234567/uploads/${name}`
-  const missing = 'https://raw.githubusercontent.com/Old/sigfree-assets/1234567/uploads/' + 'a'.repeat(64) + '.jpg'
+  const deadLink = `https://raw.githubusercontent.com/Old/old-pictures/1234567/uploads/${name}`
+  const missing = 'https://raw.githubusercontent.com/Old/old-pictures/1234567/uploads/' + 'a'.repeat(64) + '.jpg'
   let repaired = await api('/api/repair-urls', { method: 'POST', body: { urls: [deadLink, missing, stored, 'https://example.com/x.png'] } })
   assert.equal(repaired.status, 200, JSON.stringify(repaired.data))
   assert.deepEqual(repaired.data.map, { [deadLink]: stored })
@@ -333,21 +341,13 @@ try {
   repaired = await api('/api/repair-urls', { method: 'POST', body: { urls: [missing] } })
   assert.deepEqual(repaired.data.map, { [missing]: stored }, 'a hand-made repair entry is used')
 
-  // The old starter links (no content name) map to their known pictures once those are in storage.
-  const starterLogo = 'https://raw.githubusercontent.com/Gitandmaybehub/sigfree-assets/main/logo.png'
-  const starterPhoto = 'https://cdn.jsdelivr.net/gh/Gitandmaybehub/sigfree-assets@main/photo.jpg'
-  const logoName = '23dcadb262359c189c69c44361beff89888d72b0f80208fca416840074c9c9f4.png'
-  await writeFile(join(dataDir, 'repairs.json'), JSON.stringify({ [logoName]: name }))
-  repaired = await api('/api/repair-urls', { method: 'POST', body: { urls: [starterLogo, starterPhoto, 'https://raw.githubusercontent.com/Gitandmaybehub/sigfree-assets/main/other.png'] } })
-  assert.deepEqual(repaired.data.map, { [starterLogo]: stored }, 'starter logo repaired; photo not in storage, unknown name left alone')
-
-  // A saved add-on copy never keeps a dead link the Mac can repair, in any of its signatures.
+  // A saved add-on copy never keeps a stale upload link the Mac can repair, in any of its signatures.
   const deadImg = `<img src="${deadLink}" width="80">`
   const savedCopy = await api('/api/webmail-signature', { method: 'PUT', body: { html: deadImg, profile: 'work',
     signatures: { work: { label: 'Work', html: deadImg, outlookHtml: `<p>${deadImg}</p>` } }, defaultProfile: 'work' } })
   assert.equal(savedCopy.status, 200)
   for (const html of [savedCopy.data.html, savedCopy.data.signatures.work.html, savedCopy.data.signatures.work.outlookHtml]) {
-    assert.ok(html.includes(stored) && !html.includes('sigfree-assets'), html)
+    assert.ok(html.includes(stored) && !html.includes('old-pictures'), html)
   }
   const missingImg = `<img src="${missing}">`
   await writeFile(join(dataDir, 'repairs.json'), '{}')
